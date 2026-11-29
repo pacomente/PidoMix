@@ -59,7 +59,7 @@
     {% if is_super %}
     <div class="admin-nav-group">
       <h4>Comercios</h4>
-      {{ nav('/admin/comercios', 'ticket', 'Comercios y planes') }}{% set pend = applications_pending() %}{% call nav('/admin/solicitudes', 'plus', 'Solicitudes de comercios') %}{% if pend %}<span class="nav-badge">{{ pend }}</span>{% endif %}{% endcall %}
+      {{ nav('/admin/comercios', 'ticket', 'Comercios y planes') }}{% set pend = applications_pending() %}{% call nav('/admin/solicitudes', 'plus', 'Solicitudes de comercios') %}{% if pend %}<span class="nav-badge">{{ pend }}</span>{% endif %}{% endcall %}{% set ppend = partners_pending() %}{% call nav('/admin/postulaciones', 'bike', 'Postulaciones') %}{% if ppend %}<span class="nav-badge">{{ ppend }}</span>{% endif %}{% endcall %}
       {{ nav('/admin/stores', 'store', 'Tiendas') }}
       {{ nav('/admin/store-categories', 'grid', 'Rubros de tiendas') }}{{ nav('/admin/categories', 'tag', 'Categorías') }}
       {{ nav('/admin/banners', 'image', 'Banners') }}{{ nav('/admin/imagenes', 'image', 'Imágenes (Cloudinary)') }}

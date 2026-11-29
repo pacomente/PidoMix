@@ -1,0 +1,41 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#120726">
+<title>{% block title %}Conocé Trappi{% endblock %}</title>
+<meta name="description" content="{% block desc %}Trappi: delivery, caja y clientes para los locales de tu ciudad. Sumá tu local, sé repartidor o sumá tu empresa de transporte.{% endblock %}">
+<meta property="og:title" content="{{ self.title() }}"><meta property="og:description" content="{{ self.desc() }}"><meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="/static/icons/trappi.svg?v={{ ASSET_VERSION }}">
+<link rel="preload" href="/static/fonts/jakarta-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/css/site.css?v={{ ASSET_VERSION }}">
+<script>document.documentElement.classList.add('js')</script>
+</head><body>
+<header class="nav">
+  <a class="logo" href="{{ base or '/' }}" aria-label="Trappi"><i>T</i><span>Trapp<b>i</b></span></a>
+  <nav class="links" aria-label="Secciones"><a href="{{ base or '/' }}#zonas">Zonas</a><a href="{{ base or '/' }}#locales">Para locales</a><a href="{{ base }}/repartidores"{% if page == 'repartidores' %} class="on"{% endif %}>Repartidores</a><a href="{{ base }}/empresas"{% if page == 'empresas' %} class="on"{% endif %}>Empresas</a><a href="{{ base or '/' }}#nosotros">Nosotros</a></nav>
+  <a class="btn lime shimmer" href="{{ shop }}/">Pedí ahora →</a>
+</header>
+{% block body %}{% endblock %}
+<footer class="wrap foot">
+  <div class="fgrid">
+    <div><a class="logo" href="{{ base or '/' }}"><i>T</i><span>Trapp<b>i</b></span></a><p style="color:var(--mut);margin-top:14px;max-width:300px;line-height:1.6">{{ cfg.site_tagline }}</p></div>
+    <div><h5>Trappi</h5><a href="{{ base or '/' }}#nosotros">Nosotros</a><a href="{{ base or '/' }}#zonas">Zonas</a>{% if wa %}<a href="{{ wa }}" target="_blank" rel="noopener">Contacto</a>{% endif %}{% if cfg.site_instagram %}<a href="https://instagram.com/{{ cfg.site_instagram|replace('@', '') }}" target="_blank" rel="noopener">Instagram</a>{% endif %}</div>
+    <div><h5>Sumate</h5><a href="{{ shop }}/sumate">Sumá tu local</a><a href="{{ base }}/repartidores">Sé repartidor</a><a href="{{ base }}/empresas">Empresas de transporte</a><a href="{{ shop }}/admin/login">Panel para locales</a></div>
+    <div><h5>Legal</h5><a href="{{ shop }}/terminos">Términos</a><a href="{{ shop }}/privacidad">Privacidad</a><a href="{{ shop }}/arrepentimiento">Arrepentimiento</a></div>
+  </div>
+  <div class="fbot"><span>© {{ current_year() }} Trappi · Hecho en Argentina 🇦🇷</span><a href="{{ shop }}/">Ir a la tienda →</a></div>
+</footer>
+<script>
+// aparecer al bajar + contadores de los números (sin soporte, todo se ve igual)
+(function(){
+  var els=document.querySelectorAll('.rv'), nums=document.querySelectorAll('[data-count]');
+  if(!('IntersectionObserver' in window)){els.forEach(function(e){e.classList.add('in')});return;}
+  var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}})},{threshold:.12});
+  els.forEach(function(e){io.observe(e)});
+  var reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var co=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;co.unobserve(e.target);
+    var el=e.target,end=+el.dataset.count,suf=el.dataset.suffix||'',t0=null;if(reduce)return;
+    function step(t){t0=t0||t;var k=Math.min(1,(t-t0)/1400);k=1-Math.pow(1-k,3);el.textContent=Math.round(end*k).toLocaleString('es-AR')+suf;if(k<1)requestAnimationFrame(step);}
+    requestAnimationFrame(step);})},{threshold:.5});
+  nums.forEach(function(n){co.observe(n)});
+})();
+</script>
+</body></html>

@@ -62,6 +62,8 @@ def icon(name: str, cls: str = '') -> Markup:
 
 templates.env.globals['icon'] = icon
 templates.env.globals['current_year'] = lambda: local_now().year
+# la web institucional: en su dominio propio si está configurado (SITE_HOST), si no en /nosotros
+templates.env.globals['SITE_URL'] = f'https://{settings.site_host}' if settings.site_host else '/nosotros'
 templates.env.globals.setdefault('to_local', to_local)
 templates.env.globals['fleet_kind'] = plans.fleet_kind
 from ..services import addresses, schedule as _schedule  # noqa: E402

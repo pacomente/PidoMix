@@ -889,3 +889,11 @@ body.on-store:not(.rubro-restaurante) .tabs a.on::after{background:var(--accent)
 .tab-each b { color: #FFD43B; display: block; }
 .tab-each span { font-size: 12px; color: #FFE89A; }
 .table-notice a { font-weight: 800; }
+
+/* aviso "¿Querés saber más de Trappi?" al final de la portada de la tienda (lleva a la web institucional) */
+.know{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0 8px}
+.know a{display:flex;align-items:center;gap:8px;padding:12px 16px;border-radius:var(--r-lg);border:1px solid var(--line);background:var(--card);text-decoration:none;color:var(--ink);font-weight:700;font-size:14px}
+.know a:hover{border-color:var(--brand-200)}
+.know .know-main{flex:1 1 340px;gap:14px;background:var(--brand-50);border-color:var(--brand-100)}
+.know .know-main span{font-size:26px}.know .know-main div{flex:1}.know .know-main small{display:block;color:var(--muted);font-weight:500}
+.know .know-main em{font-style:normal;color:var(--brand);white-space:nowrap}

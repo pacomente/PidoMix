@@ -1,0 +1,39 @@
+{% extends 'admin/_layout.html' %}
+{% block title %}Postulaciones — Trappi{% endblock %}
+{% block page_title %}Postulaciones de repartidores y empresas{% endblock %}
+{% block header_actions %}<div class="page-actions"><a class="btn small secondary" href="{{ SITE_URL }}/repartidores" target="_blank" rel="noopener">Ver página de repartidores</a><a class="btn small secondary" href="{{ SITE_URL }}/empresas" target="_blank" rel="noopener">Ver página de empresas</a></div>{% endblock %}
+{% block content %}
+{% if okmsg %}<div class="flash flash-ok">{{ okmsg }}</div>{% endif %}
+<div class="panel"><div class="panel-body" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+  <a class="btn small {{ '' if not tipo else 'secondary' }}" href="/admin/postulaciones?estado={{ estado }}">Todas</a>
+  {% for k, label in kinds.items() %}<a class="btn small {{ '' if tipo == k else 'secondary' }}" href="/admin/postulaciones?tipo={{ k }}&estado={{ estado }}">{{ label }}</a>{% endfor %}
+  <span style="width:12px"></span>
+  {% for k, label in statuses.items() %}<a class="btn small {{ '' if estado == k else 'secondary' }}" href="/admin/postulaciones?estado={{ k }}{{ '&tipo=' ~ tipo if tipo }}">{{ label }} · {{ counts.get(k, 0) }}</a>{% endfor %}
+</div><div class="panel-body muted-small" style="padding-top:0">Llegan desde la web institucional. No crean nada solas: contactalos y, si avanzan, dá de alta al repartidor en <a href="/admin/repartidores">Repartidores</a> con su teléfono y un PIN. Los documentos se verifican en persona.</div></div>
+{% for a in rows %}
+<div class="panel"><div class="panel-header">
+  <h2>{{ '🛵' if a.kind == 'repartidor' else '🚚' }} {{ a.company ~ ' · ' if a.company }}{{ a.name }} <span class="muted-small" style="font-weight:400">{{ a.code }} · {{ to_local(a.created_at).strftime('%d/%m/%Y %H:%M') }}</span></h2>
+  {% if a.city %}<span class="pill pill-good">Ciudad de Trappi: {{ a.city.name }}</span>{% else %}<span class="pill pill-warn">Otra ciudad: {{ a.city_name }}</span>{% endif %}
+</div><div class="panel-body">
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px;font-size:14px">
+    <div><div class="muted-small">WhatsApp</div><b>{{ a.phone }}</b>{% if a.email %}<div class="muted-small">{{ a.email }}</div>{% endif %}</div>
+    <div><div class="muted-small">{{ 'Reparte con' if a.kind == 'repartidor' else 'Flota' }}</div><b>{{ labels.get(a.vehicle, a.vehicle or '—') }}</b>{% if a.vehicles %} · {{ a.vehicles }} vehículos{% endif %}</div>
+    <div><div class="muted-small">Tipo</div><b>{{ 'Repartidor' if a.kind == 'repartidor' else 'Empresa de transporte' }}</b></div>
+  </div>
+  {% if a.comments %}<p style="margin:12px 0 0;padding:10px;border-radius:8px;background:var(--surface-2)">💬 {{ a.comments }}</p>{% endif %}
+  <form method="post" action="/admin/postulaciones/{{ a.id }}" style="margin-top:14px;display:grid;gap:10px">{{ csrf_input() }}
+    <label style="display:grid;gap:4px;font-size:13px;font-weight:600">Nota interna <em style="font-weight:400">solo la ves vos</em><textarea name="note" rows="2" maxlength="4000" placeholder="Qué hablaron, cuándo se ven…">{{ a.notes or '' }}</textarea></label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      {% set link = wa(a) %}{% if link %}<a class="btn small" href="{{ link }}" target="_blank" rel="noopener">Escribirle por WhatsApp</a>{% endif %}
+      {% if a.status in ('nueva',) %}<button class="btn small secondary" name="action" value="contactada">Ya lo contacté</button>{% endif %}
+      {% if a.status in ('nueva', 'contactada') %}<button class="btn small secondary" name="action" value="aprobar">Aprobar</button><button class="btn small secondary" name="action" value="rechazar">Rechazar</button>{% endif %}
+      {% if a.status == 'rechazada' %}<button class="btn small secondary" name="action" value="reabrir">Reabrir</button>{% endif %}
+      <button class="btn small secondary" name="action" value="nota">Guardar nota</button>
+      {% if a.kind == 'repartidor' and a.status == 'aprobada' %}<a class="btn small" href="/admin/repartidores">Darlo de alta en Repartidores →</a>{% endif %}
+    </div>
+  </form>
+</div></div>
+{% else %}
+<div class="panel"><div class="panel-body muted-small">No hay postulaciones {{ statuses[estado]|lower }}{{ ' de ' ~ kinds[tipo]|lower if tipo }}.</div></div>
+{% endfor %}
+{% endblock %}

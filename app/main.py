@@ -13,7 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from .config import settings
 from .db import engine
-from .routers import accounts_web, ai_api, join, legal, public, admin, api, cities_admin, comandas, commercial, courier_api, logistics_admin, merchant_ai, mobile_api, payments_api, pos_admin, pos_api, rides_admin, rides_api, applications_admin, whatsapp_admin, whatsapp_api, claims_admin, menu3d_admin, menu_import_admin, errands_admin, help_admin, mobile_account, mobile_errands, mobile_order_extras, mobile_points
+from .routers import accounts_web, ai_api, join, legal, public, admin, api, cities_admin, comandas, commercial, courier_api, logistics_admin, merchant_ai, mobile_api, payments_api, pos_admin, pos_api, rides_admin, rides_api, applications_admin, whatsapp_admin, whatsapp_api, claims_admin, menu3d_admin, menu_import_admin, errands_admin, help_admin, site, partners_admin, mobile_account, mobile_errands, mobile_order_extras, mobile_points
 from .services import csrf, owner_alerts, platform
 from .services.monitoring import init_sentry
 from .services.ratelimit import api_limiter, client_ip, web_limiter
@@ -61,6 +61,7 @@ app.include_router(public.router)
 app.include_router(accounts_web.router)
 app.include_router(legal.router)
 app.include_router(join.router)
+app.include_router(site.router)
 # panel: todo envio de formulario necesita el token CSRF de la sesion (ver services/csrf.py)
 PANEL = [Depends(csrf.protect)]
 app.include_router(comandas.router, prefix='/admin/comandas', dependencies=PANEL)
@@ -77,6 +78,7 @@ app.include_router(menu3d_admin.router, prefix='/admin', dependencies=PANEL)
 app.include_router(menu_import_admin.router, prefix='/admin', dependencies=PANEL)
 app.include_router(errands_admin.router, prefix='/admin', dependencies=PANEL)
 app.include_router(help_admin.router, prefix='/admin', dependencies=PANEL)
+app.include_router(partners_admin.router, prefix='/admin', dependencies=PANEL)
 app.include_router(admin.router, prefix='/admin', dependencies=PANEL)
 app.include_router(rides_api.router, prefix='/api/v1', tags=['viajes'], dependencies=[Depends(mobile_api.require_app_enabled)])
 app.include_router(mobile_api.router, prefix='/api/v1', tags=['app movil'], dependencies=[Depends(mobile_api.require_app_enabled)])
@@ -190,6 +192,17 @@ async def security_headers(request: Request, call_next):
     if request.url.path.startswith('/admin') and 'Cache-Control' not in response.headers:
         response.headers['Cache-Control'] = 'no-store'  # el panel no queda guardado en el navegador ni en proxies
     return response
+
+
+# Web institucional en su propio dominio (SITE_HOST, ej. somos.trappi.com.ar): ahí "/" es la portada de /nosotros.
+SITE_PATHS = {'/': '/nosotros', '/repartidores': '/nosotros/repartidores', '/empresas': '/nosotros/empresas'}
+
+
+@app.middleware('http')
+async def site_host(request: Request, call_next):
+    if settings.site_host and request.headers.get('host', '').split(':')[0] == settings.site_host and request.url.path in SITE_PATHS:
+        request.scope['path'] = SITE_PATHS[request.url.path]
+    return await call_next(request)
 
 
 # La tienda web apagada desde el panel: el resto (panel, comandas, APIs de las apps) sigue andando

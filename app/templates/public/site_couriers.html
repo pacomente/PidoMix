@@ -1,0 +1,33 @@
+{% extends 'public/site_base.html' %}
+{% block title %}Sé repartidor · Trappi{% endblock %}
+{% block desc %}Sumate a la flota de Trappi: elegís tus horarios, ves las zonas con más pedidos y ganás por cada viaje.{% endblock %}
+{% block body %}
+{% set kind = 'repartidor' %}
+<div class="p-hero"><div class="orb o1"></div><div class="orb o3" style="opacity:.55"></div><div class="grid-bg"></div>
+  <div class="wrap p-in">
+    <div><span class="badge"><s>✓</s>Estamos sumando repartidores</span>
+      <h1><span class="grad">Manejá tus horarios.</span><br>Ganá por cada viaje.</h1>
+      <p class="lead">Sumate a la flota de Trappi en tu ciudad. Te conectás cuando querés y la app te muestra dónde hay más pedidos.</p>
+      <div class="ctas"><a class="btn lime shimmer" href="#postulate">Quiero postularme ↓</a></div></div>
+    <div class="p-art" aria-hidden="true"><img class="big" src="/static/ill/motor-scooter.svg" alt="">
+      <div class="chip" style="left:0;top:8%"><img src="/static/ill/world-map.svg" alt=""><div>Zona con pedidos<small>A 900 m de tu ubicación</small></div></div>
+      <div class="chip" style="right:0;bottom:12%;animation-delay:-3s"><img src="/static/ill/sparkles.svg" alt=""><div>Bono nocturno<small>Extra en cada viaje</small></div></div></div>
+  </div>
+</div>
+<main class="wrap">
+  <section class="sec center rv"><span class="eye">Por qué Trappi</span><h2>Repartir, <em>a tu manera</em></h2></section>
+  <div class="ben">
+    <div class="bn rv d1"><div class="ic"><img src="/static/ill/three-oclock.svg" alt=""></div><h3>Tus horarios</h3><p>Te conectás y desconectás cuando quieras.</p></div>
+    <div class="bn rv d2"><div class="ic"><img src="/static/ill/world-map.svg" alt=""></div><h3>Zonas calientes</h3><p>El mapa te muestra dónde hay pedidos esperando.</p></div>
+    <div class="bn rv d3"><div class="ic"><img src="/static/ill/sparkles.svg" alt=""></div><h3>Bonos</h3><p>Extra en horario nocturno y cuando hay alta demanda.</p></div>
+    <div class="bn rv d4"><div class="ic"><img src="/static/ill/mobile-phone.svg" alt=""></div><h3>App propia</h3><p>Ofertas de viaje, ruta y tu caja del día en el celular.</p></div>
+  </div>
+  <section class="sec center rv"><span class="eye">Cómo es el alta</span><h2>En <em>3 pasos</em></h2></section>
+  <div class="steps">
+    <div class="stp rv d1"><em>1</em><h3>Completás el formulario</h3><p>Te lleva un minuto.</p></div>
+    <div class="stp rv d2"><em>2</em><h3>Te escribimos</h3><p>Por WhatsApp coordinamos una charla y verificamos tus datos en persona.</p></div>
+    <div class="stp rv d3"><em>3</em><h3>Salís a repartir</h3><p>Bajás la app y entrás con tu teléfono y tu PIN.</p></div>
+  </div>
+  {% include 'public/site_form.html' %}
+</main>
+{% endblock %}
