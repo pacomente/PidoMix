@@ -2,30 +2,32 @@
 {% block title %}Empresas de transporte · Trappi{% endblock %}
 {% block desc %}¿Tenés una empresa de transporte o una flota de motos o autos? Sumate a Trappi y recibí viajes en tu ciudad.{% endblock %}
 {% block body %}
-{% set dark = False %}{% set kind = 'empresa' %}
-<div class="p-hero org">
-  {% include 'public/site_nav.html' %}
-  <div class="wrap p-grid">
-    <div><h1>Tu flota,<br>siempre en movimiento.</h1>
-      <p>Si tenés una empresa de transporte, una mensajería o una flota de motos o autos, sumala a Trappi y recibí viajes de los locales y clientes de tu ciudad.</p>
-      <div class="ctas"><a class="btn b-ink" href="#postulate">Hablemos ↓</a></div></div>
-    <img class="art" src="/static/ill/delivery-truck.svg" alt="">
+{% set kind = 'empresa' %}
+<div class="p-hero"><div class="orb o1"></div><div class="orb o-org" style="width:420px;height:420px;right:-80px;top:60px;position:absolute;border-radius:50%;filter:blur(80px)"></div><div class="grid-bg"></div>
+  <div class="wrap p-in">
+    <div><span class="badge"><s>✓</s>Para empresas de transporte y flotas</span>
+      <h1>Tu flota,<br><span class="grad">siempre en movimiento.</span></h1>
+      <p class="lead">Si tenés una empresa de transporte, una mensajería o una flota de motos o autos, sumala a Trappi y recibí viajes de los locales y clientes de tu ciudad.</p>
+      <div class="ctas"><a class="btn lime shimmer" href="#postulate">Hablemos ↓</a></div></div>
+    <div class="p-art" aria-hidden="true"><img class="big" src="/static/ill/delivery-truck.svg" alt="">
+      <div class="chip" style="left:0;top:10%"><img src="/static/ill/package.svg" alt=""><div>Viaje nuevo<small>Retiro en el local · 2,4 km</small></div></div>
+      <div class="chip" style="right:0;bottom:12%;animation-delay:-3s"><img src="/static/ill/round-pushpin.svg" alt=""><div>Entregado con PIN<small>Seguimiento en vivo</small></div></div></div>
   </div>
 </div>
 <main class="wrap">
-  <section class="sec"><div class="eyebrow">Qué ganás</div><h2>Más viajes, menos tiempo muerto</h2>
-    <div class="ben">
-      <div class="b"><img src="/static/ill/package.svg" alt=""><b>Pedidos y mandados</b><p>Delivery de locales y envíos de punto a punto.</p></div>
-      <div class="b"><img src="/static/ill/world-map.svg" alt=""><b>Toda la ciudad</b><p>Viajes en las zonas donde está Trappi.</p></div>
-      <div class="b"><img src="/static/ill/round-pushpin.svg" alt=""><b>Seguimiento en vivo</b><p>Cada viaje con mapa y entrega con PIN.</p></div>
-      <div class="b"><img src="/static/ill/handshake.svg" alt=""><b>Trato directo</b><p>Acordamos con vos cómo trabajar y cómo se liquida.</p></div>
-    </div></section>
-  <section class="sec" style="padding-top:56px"><div class="eyebrow">Cómo seguimos</div><h2>Tres pasos</h2>
-    <div class="steps">
-      <div class="step"><em>1</em><div><b>Nos contás de tu empresa</b><small>Cuántos vehículos y en qué ciudad.</small></div></div>
-      <div class="step"><em>2</em><div><b>Te llamamos</b><small>Vemos juntos cómo trabajar.</small></div></div>
-      <div class="step"><em>3</em><div><b>Tus choferes salen con la app</b><small>Cada uno con su usuario.</small></div></div>
-    </div></section>
+  <section class="sec center rv"><span class="eye">Qué ganás</span><h2>Más viajes, <em>menos tiempo muerto</em></h2></section>
+  <div class="ben">
+    <div class="bn rv d1"><div class="ic"><img src="/static/ill/package.svg" alt=""></div><h3>Pedidos y mandados</h3><p>Delivery de locales y envíos de punto a punto.</p></div>
+    <div class="bn rv d2"><div class="ic"><img src="/static/ill/world-map.svg" alt=""></div><h3>Toda la ciudad</h3><p>Viajes en las zonas donde está Trappi.</p></div>
+    <div class="bn rv d3"><div class="ic"><img src="/static/ill/round-pushpin.svg" alt=""></div><h3>Seguimiento en vivo</h3><p>Cada viaje con mapa y entrega con PIN.</p></div>
+    <div class="bn rv d4"><div class="ic"><img src="/static/ill/handshake.svg" alt=""></div><h3>Trato directo</h3><p>Acordamos con vos cómo trabajar y cómo se liquida.</p></div>
+  </div>
+  <section class="sec center rv"><span class="eye">Cómo seguimos</span><h2>En <em>3 pasos</em></h2></section>
+  <div class="steps">
+    <div class="stp rv d1"><em>1</em><h3>Nos contás</h3><p>Cuántos vehículos tienen y en qué ciudad.</p></div>
+    <div class="stp rv d2"><em>2</em><h3>Te llamamos</h3><p>Vemos juntos cómo trabajar.</p></div>
+    <div class="stp rv d3"><em>3</em><h3>Salen con la app</h3><p>Cada chofer con su usuario.</p></div>
+  </div>
   {% include 'public/site_form.html' %}
 </main>
 {% endblock %}

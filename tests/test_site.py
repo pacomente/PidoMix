@@ -38,9 +38,9 @@ def token(c, path):
 def test_la_portada_esta_aparte_de_la_tienda(env):
     c = client()
     r = c.get("/nosotros")
-    assert r.status_code == 200 and "¿Cómo querés ser parte?" in r.text and "/nosotros/repartidores" in r.text and "/sumate" in r.text
-    assert "Burger Mix" in r.text or "locales" in r.text
-    assert 'class="stats"' not in r.text  # los números arrancan apagados
+    assert r.status_code == 200 and "Un lugar para" in r.text and "/nosotros/repartidores" in r.text and "/sumate" in r.text
+    assert "Un lugar para" in r.text and "Preguntas frecuentes" in r.text
+    assert "data-count=\"" not in r.text  # los números arrancan apagados
     home = c.get("/").text  # la tienda sigue igual, con el aviso para conocer Trappi
     assert "¿Querés saber más de Trappi?" in home and 'href="/nosotros"' in home
 
@@ -94,6 +94,19 @@ def test_dominio_propio(env, monkeypatch):
     monkeypatch.setattr(settings, "site_host", "somos.trappi.test")
     c = client()
     r = c.get("/", headers={"host": "somos.trappi.test"})
-    assert r.status_code == 200 and "¿Cómo querés ser parte?" in r.text and 'href="/repartidores"' in r.text
+    assert r.status_code == 200 and "Un lugar para" in r.text and 'href="/repartidores"' in r.text
     assert c.get("/repartidores", headers={"host": "somos.trappi.test"}).status_code == 200
     assert "¿Querés saber más" in c.get("/").text  # en el dominio de la tienda, "/" sigue siendo la tienda
+
+
+def test_los_numeros_salen_de_la_base(env):
+    from app.db import SessionLocal
+    from app.models import Setting
+    from app.routers import site
+    from app.services import platform
+    with SessionLocal() as db:
+        db.add(Setting(key="site_show_stats", value="1")); db.commit()
+    platform.invalidate() if hasattr(platform, "invalidate") else None
+    site._STATS.clear()
+    r = client().get("/nosotros")
+    assert 'data-count="' in r.text and "pedidos entregados" in r.text and "repartidores" in r.text

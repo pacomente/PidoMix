@@ -1,23 +1,23 @@
 {# formulario de postulación (repartidor o empresa). Necesita: kind, form, error, done, open, cities, vehicles, fleet_kinds, wa #}
-<section class="form" id="postulate">
+<section class="form rv" id="postulate">
 {% if done %}
   <div class="ok"><img src="/static/ill/{{ 'motor-scooter' if kind == 'repartidor' else 'delivery-truck' }}.svg" alt="">
     <b>¡Listo! Recibimos tu postulación.</b>
     <p>Te vamos a escribir por WhatsApp para coordinar. Tu número de trámite es <strong>{{ done }}</strong>.</p>
-    {% if wa %}<a class="btn b-out" href="{{ wa }}" target="_blank" rel="noopener">¿Dudas? Escribinos</a>{% endif %}</div>
+    {% if wa %}<a class="btn out" href="{{ wa }}" target="_blank" rel="noopener">¿Dudas? Escribinos</a>{% endif %}</div>
 {% elif not open %}
   <div class="closed"><h2>Por ahora no estamos sumando {{ 'repartidores' if kind == 'repartidor' else 'empresas' }}</h2>
     <p>Volvé a mirar en unos días{% if wa %}, o <a href="{{ wa }}" target="_blank" rel="noopener">escribinos por WhatsApp</a>{% endif %}.</p></div>
 {% else %}
   <h2>{{ 'Postulate' if kind == 'repartidor' else 'Contanos de tu empresa' }}</h2>
-  {% if error %}<div class="alert err" role="alert">{{ error }}</div>{% endif %}
+  {% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
   <form method="post" action="{{ base }}/{{ 'repartidores' if kind == 'repartidor' else 'empresas' }}#postulate" novalidate>{{ csrf_input() }}
     <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
     {% if kind == 'empresa' %}<label for="f-company">Nombre de la empresa</label><input id="f-company" name="company" maxlength="160" value="{{ form.company }}" required>{% endif %}
     <label for="f-name">{{ 'Nombre y apellido' if kind == 'repartidor' else 'Tu nombre (quién contacta)' }}</label>
     <input id="f-name" name="name" maxlength="160" autocomplete="name" value="{{ form.name }}" required>
-    <label for="f-phone">WhatsApp</label><input id="f-phone" name="phone" inputmode="tel" autocomplete="tel" placeholder="291 455 6677" value="{{ form.phone }}" required>
-    <label for="f-email">Email <span style="font-weight:500;color:var(--mut)">(opcional)</span></label><input id="f-email" name="email" type="email" autocomplete="email" value="{{ form.email }}">
+    <div class="two"><div><label for="f-phone">WhatsApp</label><input id="f-phone" name="phone" inputmode="tel" autocomplete="tel" placeholder="291 455 6677" value="{{ form.phone }}" required></div>
+    <div><label for="f-email">Email <span style="font-weight:500;color:var(--mut)">(opcional)</span></label><input id="f-email" name="email" type="email" autocomplete="email" value="{{ form.email }}"></div></div>
     <label for="f-city">Ciudad</label>
     <select id="f-city" name="city">{% for z in cities %}<option value="{{ z.city.id }}" {{ 'selected' if form.city == z.city.id|string }}>{{ z.city.name }}</option>{% endfor %}
       <option value="" {{ 'selected' if form.city == '' and form.city_other }}>Otra ciudad…</option></select>
@@ -33,7 +33,7 @@
     <label for="f-com">¿Algo más que nos quieras contar? <span style="font-weight:500;color:var(--mut)">(opcional)</span></label>
     <textarea id="f-com" name="comments" rows="3" maxlength="2000">{{ form.comments }}</textarea>
     <label class="check"><input type="checkbox" name="accept" value="1" {{ 'checked' if form.accept == '1' }}> Acepto que Trappi me contacte por WhatsApp o email por esta postulación.</label>
-    <button class="btn b-pri" style="width:100%;margin-top:18px" type="submit">Enviar postulación</button>
+    <button class="btn pri" style="width:100%;margin-top:18px" type="submit">Enviar postulación</button>
     <p class="note">🔒 No te pedimos fotos ni números de documento por acá: eso lo vemos en persona cuando te contactamos. Tus datos se usan solo para esta postulación (<a href="{{ shop }}/privacidad">privacidad</a>).</p>
   </form>
 {% endif %}

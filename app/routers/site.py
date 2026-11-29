@@ -12,6 +12,7 @@ No se piden fotos ni números de documento por la web.
 """
 import re
 import secrets
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
@@ -20,7 +21,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..config import settings
 from ..db import get_db
-from ..models import City, Order, OrderStatus, PartnerApplication, Store
+from ..models import City, Courier, Order, OrderEvent, OrderStatus, PartnerApplication, Store, StoreCategory
 from ..services import csrf, email, plans, platform
 from ..services.ratelimit import PersistentRateLimiter, client_ip
 from .join import EMAIL_RE, digits, match_city
@@ -50,9 +51,27 @@ def _cities(db: Session) -> list[dict]:
     return out
 
 
+_STATS: dict = {}  # cache de los números (se recalculan cada 5 minutos)
+
+
 def _stats(db: Session, cities: list[dict]) -> dict:
-    return {'stores': db.scalar(select(func.count(Store.id)).where(plans.visible_clause())) or 0, 'cities': len(cities),
-            'orders': db.scalar(select(func.count(Order.id)).where(Order.status == OrderStatus.ENTREGADO)) or 0}
+    """Los números de la portada, sacados de la base: locales publicados, ciudades, pedidos entregados, repartidores activos
+    y el tiempo de entrega promedio de los últimos 30 días (desde que se pidió hasta que se entregó; con 20 envíos o más)."""
+    import time
+    from datetime import timedelta
+    if _STATS.get('at', 0) > time.time() - 300:
+        return _STATS['data']
+    since = datetime.utcnow() - timedelta(days=30)
+    rows = db.execute(select(Order.created_at, func.max(OrderEvent.created_at)).join(OrderEvent, OrderEvent.order_id == Order.id)
+                      .where(Order.status == OrderStatus.ENTREGADO, Order.delivery_method == 'delivery', Order.created_at >= since,
+                             OrderEvent.status == OrderStatus.ENTREGADO.value).group_by(Order.id).limit(5000)).all()
+    mins = sorted((done - made).total_seconds() / 60 for made, done in rows if done and made and 3 <= (done - made).total_seconds() / 60 <= 180)
+    data = {'stores': db.scalar(select(func.count(Store.id)).where(plans.visible_clause())) or 0, 'cities': len(cities),
+            'orders': db.scalar(select(func.count(Order.id)).where(Order.status == OrderStatus.ENTREGADO)) or 0,
+            'couriers': db.scalar(select(func.count(Courier.id)).where(Courier.active)) or 0,
+            'minutes': round(mins[len(mins) // 2]) if len(mins) >= 20 else None}  # la mediana: no la arrastran los pedidos raros
+    _STATS.update(at=time.time(), data=data)
+    return data
 
 
 def _wa(db: Session, text: str) -> str | None:
@@ -73,7 +92,8 @@ def site_home(request: Request, db: Session = Depends(get_db)):
     data = _common(request, db)
     featured = db.scalars(select(Store).options(joinedload(Store.store_category)).where(plans.visible_clause())
                           .order_by(Store.featured.desc(), Store.rating_avg.desc(), Store.name).limit(4)).all()
-    return templates.TemplateResponse(request, 'public/site_home.html', ctx(request, **data, featured=featured,
+    rubros = [c.name for c in db.scalars(select(StoreCategory).where(StoreCategory.active).order_by(StoreCategory.name).limit(12))]
+    return templates.TemplateResponse(request, 'public/site_home.html', ctx(request, **data, featured=featured, rubros=rubros,
                                                                             stats=_stats(db, data['cities']) if data['cfg']['site_show_stats'] else None))
 
 
@@ -81,7 +101,7 @@ def _form_page(request: Request, db: Session, kind: str, **kw):
     data = _common(request, db)
     open_ = data['cfg']['site_couriers_open' if kind == 'repartidor' else 'site_fleets_open']
     tpl = 'public/site_couriers.html' if kind == 'repartidor' else 'public/site_fleets.html'
-    return templates.TemplateResponse(request, tpl, ctx(request, **data, open=open_, form=kw.pop('form', {}), error=kw.pop('error', None),
+    return templates.TemplateResponse(request, tpl, ctx(request, **data, page='repartidores' if kind == 'repartidor' else 'empresas', open=open_, form=kw.pop('form', {}), error=kw.pop('error', None),
                                                          done=kw.pop('done', None), vehicles=VEHICLES, fleet_kinds=FLEET_KINDS, **kw))
 
 
