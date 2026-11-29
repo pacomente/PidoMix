@@ -1,0 +1,31 @@
+{% extends 'public/site_base.html' %}
+{% block title %}Empresas de transporte · Trappi{% endblock %}
+{% block desc %}¿Tenés una empresa de transporte o una flota de motos o autos? Sumate a Trappi y recibí viajes en tu ciudad.{% endblock %}
+{% block body %}
+{% set dark = False %}{% set kind = 'empresa' %}
+<div class="p-hero org">
+  {% include 'public/site_nav.html' %}
+  <div class="wrap p-grid">
+    <div><h1>Tu flota,<br>siempre en movimiento.</h1>
+      <p>Si tenés una empresa de transporte, una mensajería o una flota de motos o autos, sumala a Trappi y recibí viajes de los locales y clientes de tu ciudad.</p>
+      <div class="ctas"><a class="btn b-ink" href="#postulate">Hablemos ↓</a></div></div>
+    <img class="art" src="/static/ill/delivery-truck.svg" alt="">
+  </div>
+</div>
+<main class="wrap">
+  <section class="sec"><div class="eyebrow">Qué ganás</div><h2>Más viajes, menos tiempo muerto</h2>
+    <div class="ben">
+      <div class="b"><img src="/static/ill/package.svg" alt=""><b>Pedidos y mandados</b><p>Delivery de locales y envíos de punto a punto.</p></div>
+      <div class="b"><img src="/static/ill/world-map.svg" alt=""><b>Toda la ciudad</b><p>Viajes en las zonas donde está Trappi.</p></div>
+      <div class="b"><img src="/static/ill/round-pushpin.svg" alt=""><b>Seguimiento en vivo</b><p>Cada viaje con mapa y entrega con PIN.</p></div>
+      <div class="b"><img src="/static/ill/handshake.svg" alt=""><b>Trato directo</b><p>Acordamos con vos cómo trabajar y cómo se liquida.</p></div>
+    </div></section>
+  <section class="sec" style="padding-top:56px"><div class="eyebrow">Cómo seguimos</div><h2>Tres pasos</h2>
+    <div class="steps">
+      <div class="step"><em>1</em><div><b>Nos contás de tu empresa</b><small>Cuántos vehículos y en qué ciudad.</small></div></div>
+      <div class="step"><em>2</em><div><b>Te llamamos</b><small>Vemos juntos cómo trabajar.</small></div></div>
+      <div class="step"><em>3</em><div><b>Tus choferes salen con la app</b><small>Cada uno con su usuario.</small></div></div>
+    </div></section>
+  {% include 'public/site_form.html' %}
+</main>
+{% endblock %}

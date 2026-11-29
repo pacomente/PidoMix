@@ -32,5 +32,7 @@
   <div class="cta" id="sumate"><div><h2>¿Tenés un comercio?</h2><p>Sumate a Trappi: recibí pedidos online, organizá las entregas y seguí tus ventas desde un solo panel.</p>
     {% if not join.open %}<p class="cta-note">Por ahora no estamos sumando comercios nuevos. Volvé a consultar pronto.</p>{% endif %}</div>
     <div class="cta-actions">{% if join.open %}<a class="btn" href="/sumate">Registrá tu local</a>{% endif %}{% if join.link %}<a class="btn secondary wa-cta" target="_blank" rel="noopener" href="{{ join.link }}" data-join>{{ icon('whatsapp') }}Escribinos por WhatsApp</a>{% endif %}<a class="cta-login" href="/admin/login">¿Ya tenés cuenta? Entrá a tu panel</a></div></div>
+  <aside class="know"><a class="know-main" href="{{ SITE_URL }}"><span aria-hidden="true">👋</span><div><b>¿Querés saber más de Trappi?</b><small>Quiénes somos, en qué zonas estamos y cómo sumarte.</small></div><em>Conocenos →</em></a>
+    <a href="{{ SITE_URL }}/repartidores">🛵 Sé repartidor</a><a href="{{ SITE_URL }}/empresas">🚚 Empresas de transporte</a></aside>
 </div>
 {% endblock %}

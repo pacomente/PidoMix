@@ -1,0 +1,15 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#5A1FC0">
+<title>{% block title %}Conocé Trappi{% endblock %}</title>
+<meta name="description" content="{% block desc %}Trappi: delivery, caja y clientes para los locales de tu ciudad. Sumá tu local, sé repartidor o sumá tu empresa de transporte.{% endblock %}">
+<link rel="icon" type="image/svg+xml" href="/static/icons/trappi.svg?v={{ ASSET_VERSION }}">
+<link rel="preload" href="/static/fonts/jakarta-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/css/site.css?v={{ ASSET_VERSION }}">
+</head><body>
+{% block body %}{% endblock %}
+<footer class="wrap s-foot">
+  <a class="s-logo" style="font-size:20px" href="{{ base or '/nosotros' }}"><i style="width:30px;height:30px;font-size:17px">T</i>Trappi</a>
+  <nav><a href="{{ shop }}/">Pedí</a><a href="{{ shop }}/sumate">Sumá tu local</a><a href="{{ base }}/repartidores">Repartidores</a><a href="{{ base }}/empresas">Empresas</a><a href="{{ shop }}/terminos">Términos</a><a href="{{ shop }}/privacidad">Privacidad</a></nav>
+  <span>© {{ current_year() }} Trappi</span>
+</footer>
+</body></html>

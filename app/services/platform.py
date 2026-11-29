@@ -64,11 +64,12 @@ SECTIONS = {
               'Trappi les cobra un abono mensual por plan (sin comisión por viaje). Las empresas se dan de alta en Viajes → Empresas. Arranca apagado.'),
     'whatsapp': ('WhatsApp con agente', 'Cuánto le cobra Trappi a cada local por cada mensaje que sale por su WhatsApp (en pesos, se descuenta en su liquidación). '
                  'Cuando el número está en la cuenta de Trappi, Trappi le paga a Meta en dólares; el local solo ve este cargo. Cada local puede tener el suyo.'),
+    'site': ('Web institucional', 'La página "Conocé Trappi" (/nosotros): quiénes son, zonas, y cómo se suman locales, repartidores y empresas de transporte. La tienda sigue igual.'),
     'commercial': ('Configuración comercial', 'Planes de Trappi y cómo te contactan los comercios que se quieren sumar. Los comercios se dan de alta solo desde el panel, después de hablar por WhatsApp.'),
 }
 
 # que secciones muestra cada pagina de configuracion
-GENERAL_SECTIONS = ('apps', 'ai', 'merchant_ai', 'pos', 'whatsapp', 'rides', 'loyalty', 'retention', 'clients', 'couriers', 'maps', 'commercial', 'payments')
+GENERAL_SECTIONS = ('site', 'apps', 'ai', 'merchant_ai', 'pos', 'whatsapp', 'rides', 'loyalty', 'retention', 'clients', 'couriers', 'maps', 'commercial', 'payments')
 LOGISTICS_SECTIONS = ('fleet', 'operating', 'payouts', 'demand', 'cash')
 COMMISSION_SECTIONS = ('commissions',)
 
@@ -290,6 +291,14 @@ OPTIONS = [
     Option('commercial_message', 'str', 'Hola, quiero sumar mi comercio a Trappi. Me gustaría conocer los planes y cómo comenzar.', 'Mensaje predefinido de WhatsApp', 'El texto que ya aparece escrito al abrir WhatsApp desde la web.', 'commercial'),
     Option('new_stores_open', 'bool', True, 'Recibir nuevos comercios', 'Apagado, la web muestra que por ahora no estamos sumando comercios y el botón de WhatsApp no aparece.', 'commercial'),
     Option('stores_self_signup', 'bool', True, 'Los comercios se dan de alta solos', 'Prendido, en /sumate el comercio crea su contraseña y en el momento se le arma el local (oculto) para que cargue su menú; vos lo aprobás en Solicitudes y recién ahí se publica. Solo en ciudades donde ya está Trappi.', 'commercial'),
+    # --- web institucional (/nosotros) ---
+    Option('site_tagline', 'str', 'El delivery de tu ciudad, hecho por gente de tu ciudad.', 'Frase principal', 'El título grande de la portada de /nosotros.', 'site'),
+    Option('site_about', 'str', 'Trappi nació para que los locales de la ciudad vendan más sin regalar su ganancia, y para que pedir sea fácil, rápido y justo para todos: el cliente, el local y el repartidor.', 'Quiénes somos', 'El texto de la sección "Nosotros".', 'site'),
+    Option('site_email', 'str', '', 'Email de contacto', 'Se muestra en "Nosotros". Vacío: no se muestra.', 'site'),
+    Option('site_instagram', 'str', '', 'Instagram (sin @)', section='site'),
+    Option('site_show_stats', 'bool', False, 'Mostrar los números (locales, ciudades, pedidos)', 'Se calculan solos de la base. Prendelo cuando los números ya luzcan bien.', 'site'),
+    Option('site_couriers_open', 'bool', True, 'Recibir postulaciones de repartidores', 'Apagado, la página de repartidores dice que por ahora no estamos sumando.', 'site'),
+    Option('site_fleets_open', 'bool', True, 'Recibir empresas de transporte', 'Apagado, la página de empresas dice que por ahora no estamos sumando.', 'site'),
     Option('plan_comercio_price', 'float', 10000.0, 'Abono mensual del plan Trappi Comercio ($)', '0 % de comisión y cadetes propios. Es el valor que se propone al dar de alta; cada comercio puede tener el suyo.', 'commercial', min=0, max=100_000_000),
     Option('plan_delivery_commission', 'float', 15.0, 'Comisión del plan Trappi Delivery (%)', 'Sin abono y con la flota de Trappi. Se cobra sobre los productos (sin el envío). Es la comisión que se propone al dar de alta; cada comercio puede tener la suya.', 'commercial', min=0, max=100),
 ]

@@ -1,0 +1,87 @@
+{% extends 'public/site_base.html' %}
+{% block title %}Trappi · El delivery de tu ciudad{% endblock %}
+{% block body %}
+{% set dark = True %}
+<div class="hero">
+  {% include 'public/site_nav.html' %}
+  <div class="wrap h-grid">
+    <div>
+      {% if cities %}<span class="pill"><s></s>{{ 'Ya estamos en ' ~ cities|length ~ (' ciudades' if cities|length > 1 else ' ciudad') if cities|length > 1 else 'Ya estamos en ' ~ cities[0].city.name }}</span>{% endif %}
+      {% set words = (cfg.site_tagline or '').split(',', 1) %}
+      <h1>{% if words|length == 2 %}{{ words[0] }},<br><em>{{ words[1]|trim }}</em>{% else %}{{ cfg.site_tagline }}{% endif %}</h1>
+      <p class="lead">Pedí a los locales de tu zona. Y si tenés un local, Trappi te da delivery, caja, WhatsApp con IA y puntos para tus clientes. Todo en un solo lugar.</p>
+      <div class="ctas"><a class="btn b-lime" href="{{ shop }}/">Pedí ahora →</a><a class="btn b-ghost" href="{{ shop }}/sumate">Sumá tu local</a></div>
+      <div class="trust"><span><img src="/static/ill/motor-scooter.svg" alt="">Flota propia</span><span><img src="/static/ill/round-pushpin.svg" alt="">Seguimiento en vivo</span><span><img src="/static/ill/handshake.svg" alt="">Comisión clara</span></div>
+    </div>
+    <div class="h-art" aria-hidden="true">
+      <img src="/static/ill/shopping-bags.svg" alt="">
+      <div class="float" style="left:0;top:18%"><img src="/static/ill/motor-scooter.svg" alt=""><div>Tu pedido está en camino<small>Seguilo en vivo · entrega con PIN</small></div></div>
+      <div class="float" style="right:0;bottom:16%"><img src="/static/ill/sparkles.svg" alt=""><div>Sumaste Puntos Trappi<small>Usalos en tu próximo pedido</small></div></div>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  {% if stats %}<div class="stats">
+    <div class="stat"><b>{{ '{:,}'.format(stats.stores).replace(',', '.') }}</b><p>locales</p></div>
+    <div class="stat"><b>{{ stats.cities }}</b><p>{{ 'ciudad' if stats.cities == 1 else 'ciudades' }}</p></div>
+    <div class="stat"><b>{{ '{:,}'.format(stats.orders).replace(',', '.') }}</b><p>pedidos entregados</p></div>
+  </div>{% endif %}
+
+  <section class="sec"><div class="eyebrow">Sumate a Trappi</div><h2>¿Cómo querés ser parte?</h2>
+    <p class="sub">Clientes, locales, repartidores y empresas de transporte. Cada uno tiene su lugar.</p>
+    <div class="join">
+      <a class="jc j1" href="{{ shop }}/"><img src="/static/ill/shopping-bags.svg" alt=""><h3>Quiero pedir</h3><p>Comida, súper y mandados de tu ciudad, con seguimiento en vivo y puntos en cada pedido.</p><span>Pedí ahora →</span></a>
+      <a class="jc j2" href="{{ shop }}/sumate"><img src="/static/ill/convenience-store.svg" alt=""><h3>Tengo un local</h3><p>Delivery, caja para el mostrador, mesas con QR, WhatsApp con IA y puntos para tus clientes.</p><span>Sumá tu local →</span></a>
+      <a class="jc j3" href="{{ base }}/repartidores"><img src="/static/ill/motor-scooter.svg" alt=""><h3>Quiero ser repartidor</h3><p>Elegís tus horarios, ves las zonas con más pedidos y ganás por cada viaje.</p><span>Postulate →</span></a>
+      <a class="jc j4" href="{{ base }}/empresas"><img src="/static/ill/delivery-truck.svg" alt=""><h3>Tengo una empresa de transporte</h3><p>Sumá tu flota de motos o autos y recibí viajes en tu ciudad.</p><span>Hablemos →</span></a>
+    </div>
+  </section>
+
+  {% if cities %}<section class="sec" id="zonas"><div class="eyebrow">Zonas</div><h2>Dónde estamos</h2>
+    <p class="sub">Mirá si Trappi ya llega a tu ciudad. Si todavía no, avisanos y lo tenemos en cuenta.</p>
+    <div class="z-grid">
+      <div class="map" aria-hidden="true">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M0 78 C20 72 30 86 48 78 S80 64 100 70 V100 H0Z" fill="#DCE6F5"/>
+          <g stroke="#fff" stroke-width="2.2" fill="none"><path d="M8 0 L24 100"/><path d="M0 28 L100 36"/><path d="M57 0 L52 100"/><path d="M0 54 L100 50"/><path d="M84 0 L94 100"/></g></svg>
+        {% for z in cities %}<div class="pin" style="left:{{ '%.1f'|format(z.x) }}%;top:{{ '%.1f'|format(z.y) }}%"><b>{{ z.city.name }}{% if z.stores %} · {{ z.stores }} {{ 'local' if z.stores == 1 else 'locales' }}{% endif %}</b><i></i></div>{% endfor %}
+      </div>
+      <div class="z-list">
+        {% for z in cities %}<a class="zi" href="{{ shop }}/ciudad/{{ z.city.slug }}"><div><b>{{ z.city.name }}</b><small>{{ z.city.province or '' }}{% if z.stores %}{{ ' · ' if z.city.province }}{{ z.stores }} {{ 'local' if z.stores == 1 else 'locales' }}{% endif %}</small></div><span class="tag">Activa</span></a>{% endfor %}
+        {% if wa %}<a class="btn b-out" href="{{ wa }}" target="_blank" rel="noopener">¿Tu ciudad no está? Avisanos →</a>{% endif %}
+      </div>
+    </div>
+  </section>{% endif %}
+
+  <section class="sec" id="locales"><div class="eyebrow">Para locales</div><h2>Todo lo que tu local necesita</h2>
+    <p class="sub">Un solo sistema para vender por delivery, en el mostrador y en las mesas.</p>
+    <div class="feat">
+      <div class="fc"><img src="/static/ill/bell.svg" alt=""><h3>Modo comandas</h3><p>Los pedidos suenan hasta que los aceptás. Si nadie responde, te avisamos al celular.</p></div>
+      <div class="fc"><img src="/static/ill/telephone-receiver.svg" alt=""><h3>WhatsApp con IA</h3><p>Contesta las 24 horas con tu menú y tus horarios reales.</p></div>
+      <div class="fc"><img src="/static/ill/convenience-store.svg" alt=""><h3>Trappi Caja</h3><p>Vendé en el mostrador aunque se corte internet. Cada cajero con su PIN.</p></div>
+      <div class="fc"><img src="/static/ill/sparkles.svg" alt=""><h3>Puntos y sellos</h3><p>Tus clientes suman en cada pedido y vuelven a tu local.</p></div>
+      <div class="fc"><img src="/static/ill/mobile-phone.svg" alt=""><h3>Mesas con QR</h3><p>Piden desde la mesa y la comanda va directo a la cocina.</p></div>
+      <div class="fc"><img src="/static/ill/handshake.svg" alt=""><h3>Comisión clara</h3><p>Cada pedido te muestra cuánto es tuyo. Sin letra chica.</p></div>
+    </div>
+    <div class="ctas"><a class="btn b-pri" href="{{ shop }}/sumate">Sumá tu local →</a></div>
+  </section>
+
+  {% if featured %}<section class="sec"><div class="eyebrow">Locales</div><h2>Algunos de nuestros locales</h2>
+    <div class="stores">{% for s in featured %}
+      <a class="st" href="{{ shop }}/tienda/{{ s.slug }}"><div class="im">{% if s.cover_url or s.logo_url %}<img src="{{ s.cover_url or s.logo_url }}" alt="" loading="lazy">{% else %}<span>{{ s.name[:1] }}</span>{% endif %}</div>
+        <div class="tx"><b>{{ s.name }}</b><small>{% if s.rating_count %}★ {{ '%.1f'|format(s.rating_avg) }} · {% endif %}{{ s.store_category.name if s.store_category else '' }}</small></div></a>{% endfor %}
+    </div>
+  </section>{% endif %}
+
+  <section class="about" id="nosotros">
+    <div><div class="eyebrow" style="color:var(--lime)">Nosotros</div><h2>Somos de acá.</h2>
+      <p>{{ cfg.site_about }}</p>
+      <div class="ctas">{% if wa %}<a class="btn b-lime" href="{{ wa }}" target="_blank" rel="noopener">Escribinos por WhatsApp</a>{% endif %}
+        {% if cfg.site_email %}<a class="btn b-ghost" href="mailto:{{ cfg.site_email }}">{{ cfg.site_email }}</a>{% endif %}
+        {% if cfg.site_instagram %}<a class="btn b-ghost" href="https://instagram.com/{{ cfg.site_instagram|replace('@', '') }}" target="_blank" rel="noopener">@{{ cfg.site_instagram|replace('@', '') }}</a>{% endif %}</div>
+    </div>
+    <div class="vals"><div class="val"><b>🤝 Justo</b><p>Comisión clara y a la vista.</p></div><div class="val"><b>📍 Local</b><p>Equipo y soporte en tu ciudad.</p></div>
+      <div class="val"><b>⚡ Rápido</b><p>Flota propia y seguimiento en vivo.</p></div><div class="val"><b>🔒 Seguro</b><p>Entrega con PIN y pagos verificados.</p></div></div>
+  </section>
+</main>
+{% endblock %}

@@ -1,0 +1,6 @@
+{# barra de arriba de la web institucional: dark=True sobre fondo violeta #}
+<header class="wrap s-nav">
+  <a class="s-logo" href="{{ base or '/nosotros' }}"><i>T</i><span>Trapp<b{% if not dark %} style="color:var(--b)"{% endif %}>i</b></span></a>
+  <nav class="s-links"><a href="{{ base or '/' }}#zonas">Zonas</a><a href="{{ base or '/' }}#locales">Para locales</a><a href="{{ base }}/repartidores">Repartidores</a><a href="{{ base }}/empresas">Empresas</a><a href="{{ base or '/' }}#nosotros">Nosotros</a></nav>
+  <a class="btn {{ 'b-lime' if dark else 'b-ink' }}" href="{{ shop }}/">Pedí ahora</a>
+</header>

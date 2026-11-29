@@ -1477,3 +1477,28 @@ class OrderPushSubscription(Base):
     p256dh: Mapped[str] = mapped_column(String(255))
     auth: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class PartnerApplication(Base):
+    """Postulación desde la web institucional: un repartidor que se quiere sumar a la flota o una empresa de transporte.
+    No crea nada solo: el superadmin la ve en /admin/postulaciones, contacta por WhatsApp y da de alta a mano."""
+    __tablename__ = "partner_applications"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(12), index=True)  # repartidor | empresa
+    status: Mapped[str] = mapped_column(String(12), default="nueva", server_default="nueva", nullable=False, index=True)  # nueva|contactada|aprobada|rechazada
+    name: Mapped[str] = mapped_column(String(160))  # nombre de la persona (o del contacto de la empresa)
+    phone: Mapped[str] = mapped_column(String(40))
+    email: Mapped[Optional[str]] = mapped_column(String(255))
+    city_id: Mapped[Optional[int]] = mapped_column(ForeignKey("cities.id", ondelete="SET NULL"))
+    city_name: Mapped[str] = mapped_column(String(120))
+    vehicle: Mapped[Optional[str]] = mapped_column(String(20))  # moto | auto | bici (repartidor) o el tipo de flota (empresa)
+    company: Mapped[Optional[str]] = mapped_column(String(160))
+    vehicles: Mapped[Optional[int]] = mapped_column(Integer)
+    comments: Mapped[Optional[str]] = mapped_column(Text)
+    ip: Mapped[Optional[str]] = mapped_column(String(64))
+    notes: Mapped[Optional[str]] = mapped_column(Text)  # notas internas de Trappi
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    reviewed_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    city = relationship("City")

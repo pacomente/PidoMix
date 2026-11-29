@@ -1,0 +1,31 @@
+{% extends 'public/site_base.html' %}
+{% block title %}Sé repartidor · Trappi{% endblock %}
+{% block desc %}Sumate a la flota de Trappi: elegís tus horarios, ves las zonas con más pedidos y ganás por cada viaje.{% endblock %}
+{% block body %}
+{% set dark = False %}{% set kind = 'repartidor' %}
+<div class="p-hero lime">
+  {% include 'public/site_nav.html' %}
+  <div class="wrap p-grid">
+    <div><h1>Manejá tus horarios.<br>Ganá por cada viaje.</h1>
+      <p>Sumate a la flota de Trappi en tu ciudad. Te conectás cuando querés y la app te muestra dónde hay más pedidos.</p>
+      <div class="ctas"><a class="btn b-ink" href="#postulate">Quiero postularme ↓</a></div></div>
+    <img class="art" src="/static/ill/motor-scooter.svg" alt="">
+  </div>
+</div>
+<main class="wrap">
+  <section class="sec"><div class="eyebrow">Por qué Trappi</div><h2>Repartir, a tu manera</h2>
+    <div class="ben">
+      <div class="b"><img src="/static/ill/three-oclock.svg" alt=""><b>Tus horarios</b><p>Te conectás y desconectás cuando quieras.</p></div>
+      <div class="b"><img src="/static/ill/world-map.svg" alt=""><b>Zonas calientes</b><p>El mapa te muestra dónde hay pedidos esperando.</p></div>
+      <div class="b"><img src="/static/ill/sparkles.svg" alt=""><b>Bonos</b><p>Extra en horario nocturno y cuando hay alta demanda.</p></div>
+      <div class="b"><img src="/static/ill/mobile-phone.svg" alt=""><b>App propia</b><p>Ofertas de viaje, ruta y tu caja del día en el celular.</p></div>
+    </div></section>
+  <section class="sec" style="padding-top:56px"><div class="eyebrow">Cómo es el alta</div><h2>Tres pasos</h2>
+    <div class="steps">
+      <div class="step"><em>1</em><div><b>Completás el formulario</b><small>Te lleva un minuto.</small></div></div>
+      <div class="step"><em>2</em><div><b>Te escribimos por WhatsApp</b><small>Coordinamos una charla y verificamos tus datos.</small></div></div>
+      <div class="step"><em>3</em><div><b>Bajás la app y salís</b><small>Con tu usuario y tu PIN.</small></div></div>
+    </div></section>
+  {% include 'public/site_form.html' %}
+</main>
+{% endblock %}
