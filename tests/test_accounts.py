@@ -113,7 +113,8 @@ def test_web_pedido_con_cuenta(mail):
     assert r.headers["location"] == "/ingresar?next=/checkout"
     assert c.post("/checkout", data={"first_name": "A", "last_name": "B", "phone": "1", "delivery_method": "retiro"}, follow_redirects=False).headers["location"] == "/ingresar?next=/checkout"
     page = c.get("/ingresar?next=/checkout").text
-    assert "Mandame el código" in page and "/terminos" in page and "/privacidad" in page and "Google" not in page
+    assert "Mandame el código" in page and "/terminos" in page and "/privacidad" in page
+    assert "/ingresar/google" not in page and "con Google" not in page  # ya no hay ingreso con Google (el link a Google Play del pie no cuenta)
     assert "te vamos a mandar novedades y descuentos" in page  # se avisa antes de crear la cuenta
     r = login(c, mail, next_url="/checkout")
     assert r.headers["location"] == "/checkout" and "client" in session_data(c)
