@@ -12,7 +12,7 @@
     var bar = document.createElement('div');
     bar.id = 'install-bar';
     bar.setAttribute('role', 'region');
-    bar.setAttribute('aria-label', 'Instalar Trappi');
+    bar.setAttribute('aria-label', 'Descargar Trappi');
     bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:60;background:#1E1433;color:#fff;' +
       'border-radius:16px;padding:12px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 10px 30px rgba(30,20,51,.35);max-width:520px;margin:0 auto;font-size:14px';
     bar.innerHTML = '<img src="/static/icons/trappi-192.png" alt="" width="36" height="36" style="border-radius:9px">' +
@@ -25,9 +25,23 @@
     if (go) go.onclick = function () { onClick(); bar.remove(); };
   }
 
-  // Android y compu (Chrome, Edge): el navegador avisa que se puede instalar
+  // Android: la app está en Google Play, el cartel lleva ahí (no se instala la versión web)
+  var android = /android/i.test(navigator.userAgent);
+  var me = document.currentScript || document.querySelector('script[data-play]');
+  var play = (me && me.dataset.play) || 'https://play.google.com/store/apps/details?id=ar.trappi.app';
+  if (android && !standalone) {
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); });  // sin el "instalar" del navegador
+    setTimeout(function () {
+      banner('<b>Descargá Trappi en Google Play</b><br>Pedí más rápido y recibí los avisos de tus pedidos.', 'Descargar', function () {
+        hide(30);
+        window.location.href = play;
+      });
+    }, 4000);
+  }
+
+  // Compu (Chrome, Edge): el navegador avisa que se puede instalar la versión web
   var prompt = null;
-  window.addEventListener('beforeinstallprompt', function (e) {
+  if (!android) window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
     prompt = e;
     setTimeout(function () {
