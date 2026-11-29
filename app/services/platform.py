@@ -85,7 +85,7 @@ OPTIONS = [
     Option('app_clientes_enabled', 'bool', True, 'App de clientes activa', 'Apagada, la app muestra el mensaje de mantenimiento.', 'apps'),
     Option('app_clientes_message', 'str', MAINTENANCE, 'Mensaje de la app de clientes apagada', section='apps'),
     Option('app_clientes_min_version', 'version', '1.0.0', 'Versión mínima de la app de clientes', 'Las versiones anteriores tienen que actualizar para seguir usándola (ej: 1.2.0).', 'apps'),
-    Option('app_clientes_download_url', 'url', GITHUB_APK + 'trappi.apk', 'Link de descarga de la app de clientes', 'Play Store o el APK.', 'apps'),
+    Option('app_clientes_download_url', 'url', PLAY_STORE_URL, 'Link de descarga de la app de clientes', 'Google Play (el cartel "Descargá Trappi" de la web en Android y el botón "Actualizar" de la app).', 'apps'),
     # publicidad de la app en los tickets (pedido hecho por la web y venta en Trappi Caja)
     Option('ticket_app_promo', 'bool', True, 'Publicidad de la app en los tickets',
            'Al final del ticket: "¡Ya estamos en Google Play!" con un QR. En los pedidos hechos desde la app no sale (ya la tienen).', 'apps'),

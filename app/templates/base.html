@@ -37,7 +37,7 @@
 <footer class="site-footer">
   <div class="wrap foot-grid">
     <div class="foot-brand"><a class="logo" href="/">Trapp<span>i</span></a><p>Pedí en los comercios de tu ciudad, con envío o para retirar.</p></div>
-    <div class="foot-col"><h2>Pedidos</h2><a href="/tiendas">Comercios</a><a href="/favoritos">Favoritos</a><a href="/mis-pedidos">Mis pedidos</a>{% if AI %}<a href="/asistente">Trappi AI</a>{% endif %}</div>
+    <div class="foot-col"><h2>Pedidos</h2><a href="/tiendas">Comercios</a><a href="/favoritos">Favoritos</a><a href="/mis-pedidos">Mis pedidos</a><a href="https://play.google.com/store/apps/details?id=ar.trappi.app" target="_blank" rel="noopener">Descargá la app (Google Play)</a>{% if AI %}<a href="/asistente">Trappi AI</a>{% endif %}</div>
     <div class="foot-col"><h2>Trappi</h2><a href="{{ SITE_URL }}">Conocé Trappi</a><a href="/sumate">Sumá tu comercio</a><a href="{{ SITE_URL }}/repartidores">Sé repartidor</a><a href="{{ SITE_URL }}/empresas">Empresas de transporte</a><a href="/admin/login">Panel para comercios</a></div>
     <div class="foot-col"><h2>Legal</h2><a href="/terminos">Términos y condiciones</a><a href="/privacidad">Política de privacidad</a><a href="/arrepentimiento">Botón de arrepentimiento</a></div>
   </div>
@@ -45,5 +45,5 @@
 </footer>
 <script src="/static/js/app.js?v={{ ASSET_VERSION }}"></script>
 <script src="/static/js/location.js?v={{ ASSET_VERSION }}" defer></script>
-<script src="/static/js/pwa.js?v={{ ASSET_VERSION }}" defer></script>
+{% set play = platform().get('app_clientes_download_url') or '' %}<script src="/static/js/pwa.js?v={{ ASSET_VERSION }}" data-play="{{ play if 'play.google.com' in play else 'https://play.google.com/store/apps/details?id=ar.trappi.app' }}" defer></script>
 </body></html>
