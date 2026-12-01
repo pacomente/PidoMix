@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..db import SessionLocal, get_db
 from ..models import MerchantApplication, Role
-from ..services import audit
+from ..services import audit, signup_nudges
 from ..services.ratelimit import client_ip
 from .admin import guard, templates, wa_link
 from .join import DELIVERY
@@ -66,6 +66,7 @@ def applications_page(request: Request, estado: str = 'nueva', db: Session = Dep
     return templates.TemplateResponse(request, 'admin/applications.html', {
         'user': u, 'rows': rows, 'estado': estado, 'statuses': STATUSES, 'counts': counts, 'delivery': DELIVERY,
         'wa': lambda a: wa_link(a.owner_whatsapp, contact_message(a)), 'okmsg': request.query_params.get('m'),
+        'wa_nudge': lambda a: wa_link(a.owner_whatsapp, signup_nudges.whatsapp_text(db, a) or contact_message(a)),
         'checklist': lambda sid: _checklist(db, sid)})
 
 

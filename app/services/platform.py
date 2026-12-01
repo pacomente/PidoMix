@@ -299,6 +299,7 @@ OPTIONS = [
     Option('site_show_stats', 'bool', False, 'Mostrar los números (locales, ciudades, pedidos)', 'Se calculan solos de la base. Prendelo cuando los números ya luzcan bien.', 'site'),
     Option('site_couriers_open', 'bool', True, 'Recibir postulaciones de repartidores', 'Apagado, la página de repartidores dice que por ahora no estamos sumando.', 'site'),
     Option('site_fleets_open', 'bool', True, 'Recibir empresas de transporte', 'Apagado, la página de empresas dice que por ahora no estamos sumando.', 'site'),
+    Option('signup_nudges', 'bool', True, 'Recordarles a los locales que terminen de armarse', 'A los locales que se dieron de alta solos y todavía no avisaron que están listos: un mail al día, a los 3 y a los 7 días con lo que les falta (y una notificación en su panel si la activaron).', 'commercial'),
     Option('plan_comercio_price', 'float', 10000.0, 'Abono mensual del plan Trappi Comercio ($)', '0 % de comisión y cadetes propios. Es el valor que se propone al dar de alta; cada comercio puede tener el suyo.', 'commercial', min=0, max=100_000_000),
     Option('plan_delivery_commission', 'float', 15.0, 'Comisión del plan Trappi Delivery (%)', 'Sin abono y con la flota de Trappi. Se cobra sobre los productos (sin el envío). Es la comisión que se propone al dar de alta; cada comercio puede tener la suya.', 'commercial', min=0, max=100),
 ]
@@ -470,12 +471,36 @@ def courier_pay(values: dict, shipping) -> "Decimal":
     return max(Decimal('0'), pay).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
 
-def current() -> dict:
-    """Para plantillas y middlewares que no tienen una sesion a mano (usa la cache)."""
+_refreshing = threading.Event()
+
+
+def _refresh_in_background() -> None:
     from ..db import SessionLocal
+    try:
+        with SessionLocal() as db:
+            _load(db)
+    except Exception:  # la base no responde: se sigue con lo último que había, se reintenta en la próxima
+        pass
+    finally:
+        _refreshing.clear()
+
+
+def current() -> dict:
+    """Para plantillas y middlewares que no tienen una sesion a mano (usa la cache).
+
+    Nunca espera a la base si ya hay una configuración guardada: devuelve la última y la refresca en otro hilo.
+    Esto importa bajo mucha carga: el middleware de la web corre en el hilo principal del servidor y, si ahí se
+    esperara una conexión libre mientras las conexiones esperan a ese mismo hilo para terminar, el servidor quedaba
+    trabado para siempre ("conexión perdida" hasta reiniciarlo). Solo la primera vez (sin nada guardado) va a la base.
+    """
     with _lock:
-        if _cache['values'] is not None and time.monotonic() - _cache['at'] < CACHE_SECONDS:
-            return _cache['values']
+        values, fresh = _cache['values'], time.monotonic() - _cache['at'] < CACHE_SECONDS
+    if values is not None:
+        if not fresh and not _refreshing.is_set():
+            _refreshing.set()
+            threading.Thread(target=_refresh_in_background, daemon=True, name='config-refresh').start()
+        return values
+    from ..db import SessionLocal
     with SessionLocal() as db:
         return get_all(db)
 

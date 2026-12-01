@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -96,7 +97,8 @@ app.include_router(api.router, prefix='/api')
 async def not_found_handler(request, exc):
     if request.url.path.startswith(('/api', '/static')):
         return JSONResponse({'error': 'not_found'}, status_code=404)
-    return public.templates.TemplateResponse(request, 'public/404.html', {'message': 'No encontramos la página que buscás.'}, status_code=404)
+    # las plantillas consultan la base: se arman fuera del hilo principal para no trabarlo bajo carga
+    return await run_in_threadpool(public.templates.TemplateResponse, request, 'public/404.html', {'message': 'No encontramos la página que buscás.'}, status_code=404)
 
 
 FIELD_LABELS = {'price': 'Precio', 'previous_price': 'Precio anterior', 'stock': 'Stock', 'store_id': 'Tienda', 'discount_value': 'Valor del descuento',
@@ -136,7 +138,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     message = f'Algún dato del formulario no es válido.{detail} Volvé atrás, corregilo y guardá de nuevo.'
     if not request.url.path.startswith('/admin'):
         try:
-            return public.templates.TemplateResponse(request, 'public/404.html', {'message': message}, status_code=400)
+            return await run_in_threadpool(public.templates.TemplateResponse, request, 'public/404.html', {'message': message}, status_code=400)
         except Exception:
             pass
     return HTMLResponse('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -156,12 +158,12 @@ async def unhandled_error_handler(request: Request, exc: Exception):
         return JSONResponse({'ok': False, 'error': f'Ocurrió un error inesperado ({type(exc).__name__}).{db_hint}'}, status_code=500)
     if request.url.path.startswith('/admin'):
         try:
-            return admin.templates.TemplateResponse(request, 'admin/login.html', {'error': f'Ocurrió un error inesperado.{db_hint} ({type(exc).__name__})'}, status_code=500)
+            return await run_in_threadpool(admin.templates.TemplateResponse, request, 'admin/login.html', {'error': f'Ocurrió un error inesperado.{db_hint} ({type(exc).__name__})'}, status_code=500)
         except Exception:
             pass
     message = f'Algo salió mal de nuestro lado.{db_hint} Probá de nuevo en un momento, o volvé al inicio.'
     try:
-        return public.templates.TemplateResponse(request, 'public/404.html', {'message': message}, status_code=500)
+        return await run_in_threadpool(public.templates.TemplateResponse, request, 'public/404.html', {'message': message}, status_code=500)
     except Exception:
         return HTMLResponse(f'<h1>Error</h1><p>{message}</p><p><a href="/">Volver al inicio</a></p>', status_code=500)
 
