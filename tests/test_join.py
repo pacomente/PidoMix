@@ -247,3 +247,52 @@ def test_rechazar_un_local_armado_solo(env):
     with SessionLocal() as db:
         assert db.get(Store, sid).account_status == "desactivado" and db.query(User).filter_by(email="trucho@gmail.com").one().active is False
     assert c.get("/admin", follow_redirects=False).status_code == 303  # sin acceso al panel
+
+
+def test_recordatorios_para_que_termine_su_local(env):
+    """Se dio de alta solo y no terminó: le llegan hasta 3 mails (1, 3 y 7 días) con lo que le falta; se cortan al avisar que está listo."""
+    from datetime import datetime, timedelta
+    from fastapi.testclient import TestClient
+    from app.db import SessionLocal
+    from app.main import app
+    from app.models import MerchantApplication
+    from app.routers import join
+    from app.services import email, signup_nudges
+    join.join_limiter.clear()
+    owner = TestClient(app)
+    data = {**GOOD, "store_name": "Rotisería Mamá Rosa", "email": "rosa@gmail.com", "owner_whatsapp": "291 433-1122"}
+    r = owner.post("/sumate", data={**data, "password": "Rosa-2026!x", "password2": "Rosa-2026!x", "csrf_token": csrf(owner)}, follow_redirects=False)
+    assert r.status_code == 303
+    t0 = datetime(2026, 1, 5, 15, 0)  # 12 del mediodía en Argentina
+    with SessionLocal() as db:
+        a = db.query(MerchantApplication).filter_by(email="rosa@gmail.com").one()
+        a.created_at = t0
+        db.commit()
+        aid = a.id
+    box = []
+    email.set_outbox(box)
+    try:
+        with SessionLocal() as db:
+            assert signup_nudges.run(db, t0 + timedelta(hours=20)) == 0  # todavía no pasó un día
+            assert signup_nudges.run(db, t0 + timedelta(days=1, hours=1)) == 1
+            assert signup_nudges.run(db, t0 + timedelta(days=1, hours=2)) == 0  # no se repite
+            assert signup_nudges.run(db, t0 + timedelta(days=3, hours=12)) == 0  # 3 de la mañana: no se manda de noche
+        mine = [m for m in box if m["to"] == "rosa@gmail.com"]
+        assert len(mine) == 1 and "Rotisería Mamá Rosa" in mine[0]["subject"]
+        assert "Cargá tu menú" in mine[0]["text"] and "/admin/menu/importar" in mine[0]["text"] and "Ya está listo" in mine[0]["text"]
+        with SessionLocal() as db:
+            assert signup_nudges.run(db, t0 + timedelta(days=3, hours=1)) == 1
+            assert signup_nudges.run(db, t0 + timedelta(days=7, hours=1)) == 1
+            assert signup_nudges.run(db, t0 + timedelta(days=20)) == 0  # como mucho 3
+            assert db.get(MerchantApplication, aid).nudges_sent == 3
+            a = db.get(MerchantApplication, aid); a.nudges_sent = 1; a.status = "lista"; db.commit()  # avisó que está listo
+            assert signup_nudges.run(db, t0 + timedelta(days=8, hours=1)) == 0
+            assert "Cargá tu menú" in signup_nudges.whatsapp_text(db, db.get(MerchantApplication, aid))
+    finally:
+        email.set_outbox(None)
+    adm = TestClient(app)
+    adm.post("/admin/login", data={"email": "admin@test.local", "password": "TestOnly-123!"})
+    with SessionLocal() as db:
+        a = db.get(MerchantApplication, aid); a.status = "nueva"; db.commit()
+    page = adm.get("/admin/solicitudes?estado=nueva").text
+    assert "Recordarle por WhatsApp qué le falta" in page and "recordatorio" in page

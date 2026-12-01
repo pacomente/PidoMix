@@ -1356,6 +1356,8 @@ class MerchantApplication(Base):
     delivery: Mapped[Optional[str]] = mapped_column(String(12))  # propio | no_tiene | trappi
     hours: Mapped[Optional[str]] = mapped_column(String(200))
     comments: Mapped[Optional[str]] = mapped_column(Text)
+    nudges_sent: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)  # recordatorios "terminá tu local" enviados
+    nudged_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     admin_note: Mapped[Optional[str]] = mapped_column(Text)
     store_id: Mapped[Optional[int]] = mapped_column(ForeignKey("stores.id", ondelete="SET NULL"))  # el comercio que se creo al aprobarla
     reviewed_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))

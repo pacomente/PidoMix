@@ -299,6 +299,7 @@ OPTIONS = [
     Option('site_show_stats', 'bool', False, 'Mostrar los números (locales, ciudades, pedidos)', 'Se calculan solos de la base. Prendelo cuando los números ya luzcan bien.', 'site'),
     Option('site_couriers_open', 'bool', True, 'Recibir postulaciones de repartidores', 'Apagado, la página de repartidores dice que por ahora no estamos sumando.', 'site'),
     Option('site_fleets_open', 'bool', True, 'Recibir empresas de transporte', 'Apagado, la página de empresas dice que por ahora no estamos sumando.', 'site'),
+    Option('signup_nudges', 'bool', True, 'Recordarles a los locales que terminen de armarse', 'A los locales que se dieron de alta solos y todavía no avisaron que están listos: un mail al día, a los 3 y a los 7 días con lo que les falta (y una notificación en su panel si la activaron).', 'commercial'),
     Option('plan_comercio_price', 'float', 10000.0, 'Abono mensual del plan Trappi Comercio ($)', '0 % de comisión y cadetes propios. Es el valor que se propone al dar de alta; cada comercio puede tener el suyo.', 'commercial', min=0, max=100_000_000),
     Option('plan_delivery_commission', 'float', 15.0, 'Comisión del plan Trappi Delivery (%)', 'Sin abono y con la flota de Trappi. Se cobra sobre los productos (sin el envío). Es la comisión que se propone al dar de alta; cada comercio puede tener la suya.', 'commercial', min=0, max=100),
 ]

@@ -37,7 +37,9 @@
   <form method="post" action="/admin/solicitudes/{{ a.id }}" style="margin-top:14px;display:grid;gap:10px">{{ csrf_input() }}
     <label style="display:grid;gap:4px;font-size:13px;font-weight:600">Nota interna <em style="font-weight:400">solo la ves vos</em><textarea name="note" rows="2" maxlength="4000" placeholder="Qué hablaron, qué falta…">{{ a.admin_note or '' }}</textarea></label>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      {% set link = wa(a) %}{% if link %}<a class="btn small" href="{{ link }}" target="_blank" rel="noopener">Escribirle por WhatsApp</a>{% endif %}
+      {% if a.store_id and a.status in ('nueva', 'contactada') %}{% set nl = wa_nudge(a) %}{% if nl %}<a class="btn small" href="{{ nl }}" target="_blank" rel="noopener">Recordarle por WhatsApp qué le falta</a>{% endif %}
+      {% else %}{% set link = wa(a) %}{% if link %}<a class="btn small" href="{{ link }}" target="_blank" rel="noopener">Escribirle por WhatsApp</a>{% endif %}{% endif %}
+      {% if a.nudges_sent %}<span class="muted-small">📧 {{ a.nudges_sent }} {{ 'recordatorio' if a.nudges_sent == 1 else 'recordatorios' }} automático{{ 's' if a.nudges_sent > 1 }} (último {{ to_local(a.nudged_at).strftime('%d/%m') }})</span>{% endif %}
       <a class="btn small secondary" href="mailto:{{ a.email }}?subject={{ ('Tu solicitud en Trappi (' ~ a.code ~ ')')|urlencode }}">Mandarle un email</a>
       {% if a.status in ('nueva', 'rechazada') %}<button class="btn small secondary" name="action" value="contactada">Marcar contactada</button>{% endif %}
       {% if a.status != 'aprobada' and a.store_id %}<button class="btn small" name="action" value="publicar" onclick="return confirm('¿Publicar el local? Los clientes lo van a ver y le van a poder pedir.')">✅ Aprobar y publicar</button>
