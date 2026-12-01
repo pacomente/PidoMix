@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     admin_password: str = 'change-me'
     # centro del mapa cuando todavia no sabemos donde esta el cliente (lat,lng)
     map_default_center: str = '-38.7183,-62.2663'
+    # conexiones a la base de datos (Render Postgres gratis admite unas 100)
+    db_pool_size: int = 10
+    db_max_overflow: int = 10
     # dominio propio para la web institucional (ej. somos.trappi.com.ar). Ahí "/" muestra /nosotros. Vacío: solo en /nosotros.
     site_host: str = ''
     # URL publica del sitio (para los avisos de Mercado Pago y la vuelta del pago). Vacio: la del request.

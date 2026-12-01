@@ -471,12 +471,36 @@ def courier_pay(values: dict, shipping) -> "Decimal":
     return max(Decimal('0'), pay).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
 
-def current() -> dict:
-    """Para plantillas y middlewares que no tienen una sesion a mano (usa la cache)."""
+_refreshing = threading.Event()
+
+
+def _refresh_in_background() -> None:
     from ..db import SessionLocal
+    try:
+        with SessionLocal() as db:
+            _load(db)
+    except Exception:  # la base no responde: se sigue con lo último que había, se reintenta en la próxima
+        pass
+    finally:
+        _refreshing.clear()
+
+
+def current() -> dict:
+    """Para plantillas y middlewares que no tienen una sesion a mano (usa la cache).
+
+    Nunca espera a la base si ya hay una configuración guardada: devuelve la última y la refresca en otro hilo.
+    Esto importa bajo mucha carga: el middleware de la web corre en el hilo principal del servidor y, si ahí se
+    esperara una conexión libre mientras las conexiones esperan a ese mismo hilo para terminar, el servidor quedaba
+    trabado para siempre ("conexión perdida" hasta reiniciarlo). Solo la primera vez (sin nada guardado) va a la base.
+    """
     with _lock:
-        if _cache['values'] is not None and time.monotonic() - _cache['at'] < CACHE_SECONDS:
-            return _cache['values']
+        values, fresh = _cache['values'], time.monotonic() - _cache['at'] < CACHE_SECONDS
+    if values is not None:
+        if not fresh and not _refreshing.is_set():
+            _refreshing.set()
+            threading.Thread(target=_refresh_in_background, daemon=True, name='config-refresh').start()
+        return values
+    from ..db import SessionLocal
     with SessionLocal() as db:
         return get_all(db)
 
