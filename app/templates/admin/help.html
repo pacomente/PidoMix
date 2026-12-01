@@ -69,8 +69,9 @@
 <ul class="help-list">
   <li><b>Con la flota de Trappi:</b> no tenés que hacer nada; cuando el pedido está listo se le ofrece a un repartidor cercano y lo seguís en el mapa.</li>
   <li><b>Con tus cadetes:</b> cargalos en «Repartidores» y entran con su teléfono y PIN a la app de repartidores.</li>
+  <li><b>Mapa en vivo:</b> todos tus pedidos y cadetes en un mapa. Verde va a tiempo, amarillo se está demorando, rojo ya pasó la hora que le prometimos al cliente y gris espera cadete: tocalo y asignale el libre más cerca.</li>
 </ul>
-<div class="help-actions">{{ go('/admin/repartidores', 'Repartidores') }}</div>
+<div class="help-actions">{{ go('/admin/mapa', 'Mapa en vivo') }}{{ go('/admin/repartidores', 'Repartidores') }}</div>
 {% endcall %}
 
 {% call section('pagos', '💰', 'Pagos, liquidaciones y tu plan', 'Acá ves cuánto vendiste, cuánto es de Trappi y cuánto te toca a vos.') %}
