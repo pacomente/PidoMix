@@ -1,0 +1,41 @@
+{% extends 'admin/_layout.html' %}
+{% block title %}Mapa en vivo — Trappi{% endblock %}
+{% block page_title %}Mapa en vivo{% endblock %}
+{% block header_actions %}<div class="page-actions">
+  <span class="lm-live" id="lm-live"><b></b><span>EN VIVO</span></span>
+  <button type="button" class="btn small secondary" id="lm-sound" aria-pressed="false" title="Suena cuando un pedido se atrasa">🔈 Avisar atrasos</button>
+  <button type="button" class="btn small" id="lm-full">⛶ Pantalla completa</button>
+</div>{% endblock %}
+{% block content %}
+<div class="lm" id="lm" data-center="{{ MAP_CENTER if MAP_CENTER is defined else '-38.7183,-62.2663' }}" data-tiles="{{ platform().web_tiles_url }}" data-attr="{{ platform().web_tiles_attribution }}">
+  <div class="lm-kpis">
+    <div class="lm-k"><i style="background:#F0E9FD">🛵</i><div><b data-k="on_the_way">–</b><span>En camino</span></div></div>
+    <div class="lm-k"><i style="background:#FDF2D8">👨‍🍳</i><div><b data-k="kitchen">–</b><span>En cocina</span></div></div>
+    <div class="lm-k"><i style="background:#ECEEF2">⏳</i><div><b data-k="waiting">–</b><span>Esperando cadete</span></div></div>
+    <div class="lm-k" data-alert="late"><i style="background:#FBE9E6">⚠️</i><div><b data-k="late">–</b><span>Atrasados</span></div></div>
+    <div class="lm-k"><i style="background:#E3F4EB">✅</i><div><b data-k="free">–</b><span>Cadetes libres</span></div></div>
+    <div class="lm-k"><i style="background:#F0E9FD">⏱️</i><div><b data-k="median">–</b><span>Entrega promedio hoy</span></div></div>
+  </div>
+  <div class="lm-body">
+    <div class="lm-map-wrap">
+      <div id="lm-map" class="lm-map" role="application" aria-label="Mapa con los pedidos, repartidores y locales"></div>
+      <div class="lm-legend"><b>Pedidos</b>
+        <span><i class="lm-dot ok"></i>A tiempo</span><span><i class="lm-dot slow"></i>Se está demorando</span>
+        <span><i class="lm-dot late"></i>Atrasado</span><span><i class="lm-dot wait"></i>Esperando cadete</span>
+        <span>🛵 Cadete · <em class="lm-dash"></em> recorrido</span></div>
+    </div>
+    <aside class="lm-list">
+      <div class="lm-tabs" role="tablist">
+        <button type="button" class="on" data-f="all">Todos <span data-c="all">0</span></button>
+        <button type="button" data-f="late">⚠️ Atrasados <span data-c="late">0</span></button>
+        <button type="button" data-f="wait">⏳ Sin cadete <span data-c="wait">0</span></button>
+      </div>
+      <div id="lm-orders" class="lm-orders"><p class="lm-empty">Cargando…</p></div>
+    </aside>
+  </div>
+  <p class="muted-small" style="margin:8px 0 0">{{ 'Todos los pedidos en curso' ~ (' de la ciudad elegida' if user.city_filter else '') if is_super else 'Tus pedidos en curso y los cadetes que los llevan' }}. Se actualiza solo cada 10 segundos. La hora prometida es la que vio el cliente al pedir («Llega aprox.»).</p>
+</div>
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/js/live_map.js?v={{ ASSET_VERSION }}"></script>
+{% endblock %}

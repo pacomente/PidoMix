@@ -1,9 +1,11 @@
 {% extends 'base.html' %}
 {% from 'public/_macros.html' import review_card %}
-{% block title %}{{ store.name }} — Trappi{% endblock %}
+{% block title %}{% set SCITY = store_city %}{% set SCAT = store.store_category.name if store.store_category else '' %}{{ store.name }}{% if SCITY %} en {{ SCITY.name }}{% endif %} · {{ (SCAT ~ ' · ') if SCAT }}Menú y delivery | Trappi{% endblock %}
+{% block desc %}{% set SCITY = store_city %}{% set SCAT = store.store_category.name if store.store_category else '' %}{{ (store.description ~ '. ' if store.description else '') ~ 'Pedí en ' ~ store.name ~ (' (' ~ SCAT|lower ~ ')' if SCAT) ~ (' en ' ~ SCITY.name if SCITY) ~ (' con envío a domicilio o para retirar' if store.delivery_enabled else ' para retirar') ~ '. Mirá el menú con precios' ~ (' y ' ~ store.rating_count ~ ' opiniones' if store.rating_count else '') ~ ' en Trappi.' }}{% endblock %}
+{% block og %}{% endblock %}
 {% block bodyclass %}on-store rubro-{{ rubro_theme(store).key }}{% endblock %}
 {% block head %}{% set share_base = share_base or '' %}{% set desc = (store.description or ('Pedí en ' ~ store.name ~ (' con envío o para retirar' if store.delivery_enabled else ' para retirar') ~ '. Mirá el menú y los precios.'))|truncate(180) %}
-<meta name="description" content="{{ desc }}"><link rel="canonical" href="{{ share_base }}/tienda/{{ store.slug }}">
+{% for j in store_jsonld %}<script type="application/ld+json">{{ j|tojson }}</script>{% endfor %}
 <meta property="og:type" content="website"><meta property="og:url" content="{{ share_base }}/tienda/{{ store.slug }}"><meta property="og:title" content="{{ store.name }} · Pedí en Trappi"><meta property="og:description" content="{{ desc }}">
 <meta property="og:image" content="{{ share_base }}/tienda/{{ store.slug }}/compartir.png"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="{{ store.name }} en Trappi"><meta property="og:locale" content="es_AR">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{{ store.name }} · Pedí en Trappi"><meta name="twitter:description" content="{{ desc }}"><meta name="twitter:image" content="{{ share_base }}/tienda/{{ store.slug }}/compartir.png">{% endblock %}

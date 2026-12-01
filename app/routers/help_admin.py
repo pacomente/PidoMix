@@ -16,7 +16,7 @@ router = APIRouter()
 HELP_FOR = [
     ('/admin/orders', 'pedidos'), ('/admin/comandas', 'pedidos'), ('/admin/products', 'menu'), ('/admin/sections', 'menu'),
     ('/admin/menu', 'menu'), ('/admin/qr-menu', 'menu'), ('/admin/menu-3d', 'menu'), ('/admin/caja', 'caja'),
-    ('/admin/repartidores', 'envios'), ('/admin/pagos', 'pagos'), ('/admin/mi-plan', 'pagos'), ('/admin/customers', 'clientes'),
+    ('/admin/repartidores', 'envios'), ('/admin/mapa', 'envios'), ('/admin/pagos', 'pagos'), ('/admin/mi-plan', 'pagos'), ('/admin/customers', 'clientes'),
     ('/admin/coupons', 'clientes'), ('/admin/reviews', 'clientes'), ('/admin/reclamos', 'clientes'), ('/admin/whatsapp', 'whatsapp'),
     ('/admin/ia', 'whatsapp'), ('/admin/reports', 'reportes'), ('/admin/equipo', 'equipo'), ('/admin/account', 'equipo'),
     ('/admin/stores', 'primeros-pasos'),
