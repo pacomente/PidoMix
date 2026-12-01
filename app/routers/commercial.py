@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..db import get_db
 from ..models import Product, ProductStatus, Role, Store, StoreCategory, StoreHour, StorePlanChange, SubscriptionPayment, User
-from ..services import cities, plans, platform, store_reset
-from ..services.auth import hash_password
+from ..services import audit, cities, plans, platform, self_signup, signup_nudges, store_reset
+from ..services.auth import bump_session, hash_password
 from ..services.forms import form_float, form_int
 from ..services.store_hours import local_day_start_utc, local_now, to_local
 from ..services.ratelimit import client_ip
@@ -74,6 +74,35 @@ def checklist(db: Session, s: Store) -> list[tuple[str, bool, str]]:
         ('Acceso del comercio', owners > 0, f'{owners} usuario(s)' if owners else 'Sin usuario para entrar al panel'),
         ('Dirección y WhatsApp', bool(s.address and s.whatsapp), 'Completos' if s.address and s.whatsapp else 'Faltan datos de contacto'),
     ]
+
+
+def access_message(db: Session, s: Store, password: str | None = None, login: str | None = None) -> str:
+    """El WhatsApp para el dueño: link del panel, su usuario y lo que le falta para publicar (con el link a cada cosa).
+
+    La contraseña solo va si se acaba de generar (se guarda cifrada: la vieja no se puede leer ni reenviar).
+    """
+    base = signup_nudges._base()
+    logins = [login] if login else list(db.scalars(select(User.email).where(User.store_id == s.id, User.active.is_(True)).order_by(User.id)))
+    first = (s.owner_name or '').split()[0] if s.owner_name else ''
+    lines = [f'¡Hola{" " + first if first else ""}! Te paso los datos para entrar al panel de {s.name} en Trappi 👇', '',
+             f'🔗 Panel: {base}/admin/login']
+    if logins:
+        lines.append(f'👤 Usuario: {", ".join(logins)}')
+    lines.append(f'🔑 Contraseña: {password}' if password else
+                 '🔑 Contraseña: la que elegiste (o te pasamos) al darte de alta. Si no la recordás, avisame y te genero una nueva.')
+    if password:
+        lines.append('Cuando entres, cambiala desde "Mi cuenta".')
+    todo = [c for c in self_signup.checklist(db, s) if not c['ok']]
+    if s.account_status == 'pendiente':
+        if todo:
+            lines += ['', 'Para publicar tu local te falta:', *[f'• {c["text"]}: {base}{c["href"]}' for c in todo],
+                      '', 'Cuando esté todo, tocá "Ya está listo, revísenlo" en el inicio del panel y lo publicamos.']
+        else:
+            lines += ['', '¡Ya tenés todo cargado! Tocá "Ya está listo, revísenlo" en el inicio del panel y lo publicamos.']
+    elif todo:
+        lines += ['', 'Para que tu local se vea mejor te sugerimos:', *[f'• {c["text"]}: {base}{c["href"]}' for c in todo]]
+    lines += ['', f'Tutorial del panel: {base}/admin/ayuda']
+    return '\n'.join(lines)
 
 
 def required_ready(items) -> list[str]:
@@ -209,16 +238,50 @@ def store_detail(store_id: int, request: Request, db: Session = Depends(get_db))
     payments_ = db.scalars(select(SubscriptionPayment).where(SubscriptionPayment.store_id == s.id).order_by(SubscriptionPayment.period.desc())).all()
     month_start = local_day_start_utc(local_now().day - 1)  # 1.º del mes, hora local
     items = checklist(db, s)
-    cred_msg = None
-    if creds:
-        cred_msg = (f'¡Hola! Ya está listo tu acceso a Trappi para {s.name}.\nEntrá en {str(request.base_url).rstrip("/")}/admin/login\n'
-                    f'Usuario: {creds[1]}' + (f'\nContraseña: {creds[2]}' if creds[2] else '') + '\nTe recomendamos cambiar la contraseña desde "Mi cuenta".')
+    cred_msg = access_message(db, s, password=creds[2], login=creds[1]) if creds else None
     return templates.TemplateResponse(request, 'admin/commercial_detail.html', {
         'user': u, 's': s, 't': plans.terms(s), 'history': history, 'payments': payments_, 'checklist': items, 'missing': required_ready(items),
         'sales': plans.sales_summary(db, [s.id]).get(s.id), 'sales_month': plans.sales_summary(db, [s.id], month_start).get(s.id),
         'subs': plans.subscription_summary(db, [s.id]).get(s.id), 'defaults': {p: plans.defaults(db, p) for p in plans.PLANS},
         'credentials': creds, 'credentials_wa': wa_link(s.whatsapp or s.phone, cred_msg) if cred_msg else '',
+        'has_owner': any(a.active for a in s.admins), 'contact_phone': s.whatsapp or s.phone,
         'this_period': local_now().strftime('%Y-%m'), 'flash': request.session.pop('commercial_flash', None)})
+
+
+@router.get('/comercios/{store_id}/whatsapp')
+def access_whatsapp(store_id: int, request: Request, db: Session = Depends(get_db)):
+    """Botón "Mandar acceso y lo que falta": abre WhatsApp con el mensaje armado (sin contraseña)."""
+    u = superadmin(request, db)
+    if isinstance(u, RedirectResponse):
+        return u
+    s = db.get(Store, store_id)
+    if not s:
+        return back_to()
+    from urllib.parse import quote
+    text = access_message(db, s)
+    # sin número cargado, WhatsApp abre igual y deja elegir el contacto
+    return RedirectResponse(wa_link(s.whatsapp or s.phone, text) or f'https://wa.me/?text={quote(text)}', 303)
+
+
+@router.post('/comercios/{store_id}/nueva-clave')
+def new_owner_password(store_id: int, request: Request, db: Session = Depends(get_db)):
+    """Genera una contraseña nueva para el dueño (se muestra una sola vez, con el botón para mandarla por WhatsApp)."""
+    u = superadmin(request, db)
+    if isinstance(u, RedirectResponse):
+        return u
+    s = db.get(Store, store_id)
+    owner = db.scalar(select(User).where(User.store_id == store_id, User.role == Role.STORE_ADMIN, User.active.is_(True)).order_by(User.id)) if s else None
+    if not owner:
+        flash(request, 'error', 'Este comercio no tiene un usuario activo para entrar al panel.')
+        return back_to(s.id if s else None)
+    password = secrets.token_urlsafe(9)
+    owner.password_hash = hash_password(password)
+    bump_session(owner)  # quien estuviera adentro con la contraseña vieja queda afuera
+    audit.log(db, 'user.password.reset', 'user', owner.id, user=u, ip=client_ip(request))
+    db.commit()
+    request.session['commercial_credentials'] = [s.id, owner.email, password]
+    flash(request, 'ok', 'Contraseña nueva generada: mandásela por WhatsApp desde el recuadro de abajo. La anterior ya no sirve.')
+    return back_to(s.id)
 
 
 @router.post('/comercios/{store_id}/plan')

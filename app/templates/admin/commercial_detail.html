@@ -16,6 +16,17 @@
 </div>
 {% endif %}
 
+<div class="panel">
+  <div class="panel-header"><h2>Acceso del comercio por WhatsApp</h2>{% if not contact_phone %}<span class="pill pill-warn">Sin WhatsApp cargado</span>{% endif %}</div>
+  <div class="panel-body">
+    <p class="muted-small" style="margin:0 0 12px">Abre WhatsApp{% if contact_phone %} con {{ contact_phone }}{% else %} (elegís el contacto){% endif %} y un mensaje listo con el link del panel, su usuario y lo que le falta cargar. La contraseña no se puede reenviar porque se guarda cifrada: si no la recuerda, generale una nueva.</p>
+    <div class="page-actions" style="flex-wrap:wrap">
+      <a class="btn wa" target="_blank" rel="noopener" href="/admin/comercios/{{ s.id }}/whatsapp">💬 Mandar acceso y lo que falta</a>
+      {% if has_owner %}<form method="post" action="/admin/comercios/{{ s.id }}/nueva-clave" onsubmit="return confirm('¿Generar una contraseña nueva para {{ s.name }}? La actual deja de funcionar.')">{{ csrf_input() }}<button class="btn secondary">🔑 Generar contraseña nueva</button></form>{% endif %}
+    </div>
+  </div>
+</div>
+
 <div class="stat-row">
   <div><b>{{ plan_pill(s.plan) }}</b><span>{{ t.logistics_label }}</span></div>
   <div><b>{{ status_pill(s.account_status) }}</b><span>Estado de la cuenta</span></div>

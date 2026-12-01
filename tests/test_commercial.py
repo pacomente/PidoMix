@@ -321,3 +321,30 @@ def test_comercio_existente_sin_plan_sigue_igual(env):
         o = db.get(Order, oid)
         assert dispatch.allowed(o, db.query(Courier).filter_by(phone="2917000002").one())  # la flota sigue disponible
     assert "Sin plan" in admin_client().get("/admin/comercios?f=sin_plan").text
+
+
+def test_boton_whatsapp_con_acceso_y_lo_que_falta(env):
+    from urllib.parse import unquote
+    from app.models import User
+    c = admin_client()
+    sid = create_store(c, "Lomos Ya", "TRAPPI_DELIVERY")
+    page = c.get(f"/admin/comercios/{sid}").text
+    assert f"/admin/comercios/{sid}/whatsapp" in page and "Generar contraseña nueva" in page
+    assert f"/admin/comercios/{sid}/whatsapp" in c.get("/admin/comercios").text
+    r = c.get(f"/admin/comercios/{sid}/whatsapp", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("https://wa.me/5492915550000?text=")
+    text = unquote(r.headers["location"])
+    assert "/admin/login" in text and "lomosya@test.local" in text and "Cargá tu menú" in text and "Marcá el local en el mapa" in text
+    assert "Contraseña: la que elegiste" in text  # nunca la contraseña guardada
+    # contraseña nueva: se muestra una vez con el botón de WhatsApp y la vieja deja de servir
+    from app.db import SessionLocal
+    with SessionLocal() as db:
+        old = db.query(User).filter_by(email="lomosya@test.local").one().password_hash
+    assert c.post(f"/admin/comercios/{sid}/nueva-clave", follow_redirects=False).status_code == 303
+    page = c.get(f"/admin/comercios/{sid}").text
+    assert "Se muestran una sola vez" in page and "Enviar por WhatsApp al comercio" in page
+    with SessionLocal() as db:
+        u = db.query(User).filter_by(email="lomosya@test.local").one()
+        assert u.password_hash != old
+    # solo el superadmin
+    assert client().get(f"/admin/comercios/{sid}/whatsapp", follow_redirects=False).headers["location"].startswith("/admin/login")
