@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% from 'public/_macros.html' import store_card, empty_state with context %}
-{% block title %}Comercios — Trappi{% endblock %}
+{% block title %}{% set C = city_of(request) %}Locales con delivery en {{ C.name if C else 'tu ciudad' }} · Pedí online | Trappi{% endblock %}
 {% block content %}
 <div class="wrap sec">
   <div class="sec-head"><h1>Comercios</h1><span class="count">{{ stores|length }} {{ 'comercio' if stores|length == 1 else 'comercios' }}</span></div>

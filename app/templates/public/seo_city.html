@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% from 'public/_macros.html' import store_card, empty_state with context %}
+{% set n = stores|length %}
+{% set what = rubro.name if rubro else 'Delivery' %}
+{% block title %}{% if rubro %}{{ rubro.name }} con delivery en {{ city.name }} · Pedí online | Trappi{% else %}Delivery en {{ city.name }}: comida, súper y más · Trappi{% endif %}{% endblock %}
+{% block desc %}{% if rubro %}{{ rubro.name }} en {{ city.name }} con envío a domicilio o para retirar: {{ n }} {{ 'local' if n == 1 else 'locales' }} con menú, precios y opiniones. Pedí online en Trappi y pagá en efectivo, transferencia o Mercado Pago.{% else %}Pedí delivery en {{ city.name }}{% if rubro_names %}: {{ rubro_names|join(', ') }} y más{% endif %}. {{ n }} {{ 'local' if n == 1 else 'locales' }} de tu ciudad con envío o retiro, en la web y en la app de Trappi.{% endif %}{% endblock %}
+{% block head %}{% for j in jsonld %}<script type="application/ld+json">{{ j|tojson }}</script>{% endfor %}{% endblock %}
+{% block content %}
+<div class="wrap sec seo-page">
+  <nav class="seo-crumbs" aria-label="Estás en"><a href="/">Inicio</a> › {% if rubro %}<a href="/delivery/{{ city.slug }}">Delivery en {{ city.name }}</a> › <span>{{ rubro.name }}</span>{% else %}<span>Delivery en {{ city.name }}</span>{% endif %}</nav>
+  <div class="sec-head"><h1>{% if rubro %}{{ rubro.name }} con delivery en {{ city.name }}{% else %}Delivery en {{ city.name }}{% endif %}</h1><span class="count">{{ n }} {{ 'local' if n == 1 else 'locales' }}</span></div>
+  <p class="seo-intro">{% if rubro %}Encontrá {{ rubro.name|lower }} de {{ city.name }} con envío a tu casa o para retirar. Mirá el menú con precios, las opiniones de otros clientes y hacé tu pedido online en Trappi en un par de minutos.{% else %}En Trappi pedís a los locales de {{ city.name }}{% if rubro_names %}: {{ rubro_names|join(', ') }}{% endif %} y mucho más. Elegí, pedí y seguí tu pedido en el mapa hasta que llega. Pagás en efectivo, por transferencia o con Mercado Pago.{% endif %}</p>
+  {% if rubros %}<div class="chip-row seo-rubros" aria-label="Rubros">
+    <a class="fchip-link{{ ' on' if not rubro }}" href="/delivery/{{ city.slug }}">Todos</a>
+    {% for r, cnt in rubros %}<a class="fchip-link{{ ' on' if rubro and rubro.id == r.id }}" href="/delivery/{{ city.slug }}/{{ r.slug }}">{{ r.name }} <small>{{ cnt }}</small></a>{% endfor %}
+  </div>{% endif %}
+  <div class="grid">{% for s in stores %}{{ store_card(s, store_open(s), favorites, request.url.path) }}{% else %}{% call empty_state('store', 'Todavía no hay locales de este rubro en ' ~ city.name, 'Mirá todos los locales de la ciudad o volvé pronto.') %}<p><a class="btn small" href="/delivery/{{ city.slug }}">Ver todos</a></p>{% endcall %}{% endfor %}</div>
+
+  <section class="seo-faq"><h2>Preguntas frecuentes</h2>
+    {% for q, a in faq %}<details{{ ' open' if loop.first }}><summary>{{ q }}</summary><p>{{ a }}</p></details>{% endfor %}
+  </section>
+
+  <section class="seo-join">
+    <div><h2>¿Tenés un local en {{ city.name }}?</h2><p>Sumalo a Trappi: tus clientes te piden desde la web y la app, y vos manejás todo desde el panel, con caja para el mostrador y delivery propio o con la flota de Trappi.</p></div>
+    <a class="btn" href="/sumate">Sumá tu comercio</a>
+  </section>
+</div>
+{% endblock %}

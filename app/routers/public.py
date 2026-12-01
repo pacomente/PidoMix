@@ -11,6 +11,7 @@ from markupsafe import Markup, escape
 
 from ..asset_version import ASSET_VERSION
 from ..config import settings
+from xml.sax.saxutils import escape
 from ..services import platform as platform_settings
 from ..services import accounts, cities, deals, delivery_safety, logistics, mercadopago, plans, recommendations, retention, search, table_orders
 from ..services.images import cdn
@@ -128,6 +129,8 @@ templates.env.globals['store_coupon'] = _store_coupon
 templates.env.globals['coverage'] = coverage
 templates.env.globals['MAP_CENTER'] = settings.map_default_center
 templates.env.globals['city_of'] = cities.for_request  # ciudad del visitante (multi-ciudad)
+from ..services import seo as _seo
+templates.env.globals.update(seo_org=_seo.organization, seo_base=_seo.base, seo_noindex=_seo.noindex, seo_footer_links=_seo.footer_links)
 templates.env.globals['multi_city'] = cities.multi_for_templates
 templates.env.filters['km'] = format_km
 
@@ -304,7 +307,9 @@ def store(slug: str, request: Request, db: Session = Depends(get_db)):
     stamp_card = stamps.info(s)
     if stamp_card:
         stamp_card["mine"] = stamps.progress(db, s, accounts.from_session(request, db))
-    response = templates.TemplateResponse(request, "public/store.html", ctx(request, store=s, promos=_online_promos.badges(db, s), menu=menu, products=products, reviews=reviews, store_open=store_open, favorites=get_favorites(request), share_base=public_base(request), stamp_card=stamp_card, popular=popular,
+    store_city = s.city or cities.for_request(request, db)
+    store_jsonld = _seo.store(s, _seo.base(request), store_city)
+    response = templates.TemplateResponse(request, "public/store.html", ctx(request, store=s, store_jsonld=store_jsonld, store_city=store_city, promos=_online_promos.badges(db, s), menu=menu, products=products, reviews=reviews, store_open=store_open, favorites=get_favorites(request), share_base=public_base(request), stamp_card=stamp_card, popular=popular,
         table=table_orders.current(request, db, s.id)))
     if s.ar_enabled:
         from ..csp import with_3d_viewer
@@ -861,16 +866,24 @@ def assistant_page(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/robots.txt", response_class=PlainTextResponse)
 def robots(request: Request):
-    return f"User-agent: *\nDisallow: /admin\nDisallow: /api\nDisallow: /checkout\nDisallow: /pedido\nSitemap: {request.base_url}sitemap.xml\n"
+    return "User-agent: *\n" + "".join(f"Disallow: {p}\n" for p in _seo.ROBOTS_DISALLOW) + f"Sitemap: {_seo.base(request)}/sitemap.xml\n"
 
 
 @router.get("/sitemap.xml")
 def sitemap(request: Request, db: Session = Depends(get_db)):
-    base = str(request.base_url).rstrip("/")
-    store_slugs = db.scalars(select(Store.slug).where(plans.visible_clause())).all()
-    category_slugs = db.scalars(select(Category.slug).where(Category.active)).all()
-    urls = [f"{base}/", f"{base}/tiendas", f"{base}/terminos", f"{base}/privacidad", f"{base}/eliminar-cuenta"] + [f"{base}/tienda/{slug}" for slug in store_slugs] + [f"{base}/categoria/{slug}" for slug in category_slugs]
-    body = "".join(f"<url><loc>{u}</loc></url>" for u in urls)
+    """Todas las páginas que queremos en Google: inicio, delivery por ciudad y rubro, cada local, sumate y la web institucional."""
+    base = _seo.base(request)
+    urls: list[tuple[str, str | None, str]] = [(f"{base}/", None, "1.0"), (f"{base}/tiendas", None, "0.8"), (f"{base}/sumate", None, "0.7")]
+    if not settings.site_host:
+        urls += [(f"{base}/nosotros", None, "0.6"), (f"{base}/nosotros/repartidores", None, "0.6"), (f"{base}/nosotros/empresas", None, "0.5")]
+    for c in cities.all_cities(db) or ([cities.default(db)] if cities.default(db) else []):
+        urls.append((f"{base}/delivery/{c.slug}", None, "0.9"))
+        urls += [(f"{base}/delivery/{c.slug}/{r.slug}", None, "0.8") for r, _ in _seo._rubros(db, c.id)]
+    for slug, updated in db.execute(select(Store.slug, Store.updated_at).where(plans.visible_clause())).all():
+        urls.append((f"{base}/tienda/{slug}", updated.strftime("%Y-%m-%d") if updated else None, "0.8"))
+    urls += [(f"{base}/categoria/{slug}", None, "0.5") for slug in db.scalars(select(Category.slug).where(Category.active)).all()]
+    urls += [(f"{base}/{p}", None, "0.2") for p in ("terminos", "privacidad", "arrepentimiento")]
+    body = "".join(f"<url><loc>{escape(u)}</loc>" + (f"<lastmod>{m}</lastmod>" if m else "") + f"<priority>{pr}</priority></url>" for u, m, pr in urls)
     return Response(f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>', media_type="application/xml")
 
 

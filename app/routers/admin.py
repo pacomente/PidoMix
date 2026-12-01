@@ -76,6 +76,8 @@ def wa_link(phone, text=None):
     return f'https://wa.me/{digits}' + (f'?text={quote(text)}' if text else '')
 
 
+from ..services import seo as _seo
+templates.env.globals.update(seo_base=_seo.base, seo_noindex=_seo.noindex, seo_footer_links=_seo.footer_links)
 templates.env.globals['advance'] = advance
 templates.env.globals['previous_status'] = previous
 templates.env.globals['customer_message'] = customer_message

@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% block bodyclass %}on-home{% endblock %}
+{% block head %}{% for j in seo_org(seo_base(request)) %}<script type="application/ld+json">{{ j|tojson }}</script>{% endfor %}{% endblock %}
 {% from 'public/_macros.html' import store_card, product_card, empty_state with context %}
 {% block content %}
 {% set CITY = city if city is defined and city else city_of(request) %}

@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% from 'public/_macros.html' import product_card, empty_state %}
-{% block title %}{{ category.name }} — Trappi{% endblock %}
+{% block title %}{% set C = city_of(request) %}{{ category.name }} con delivery en {{ C.name if C else 'tu ciudad' }} | Trappi{% endblock %}
 {% block content %}
 <div class="wrap sec"><div class="sec-head"><h1>{{ category.name }}</h1><span class="count">{{ products|length }} {{ 'producto' if products|length == 1 else 'productos' }}</span></div>
 <form class="filters" method="get" id="cat-filters">

@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from .config import settings
 from .db import engine
-from .routers import accounts_web, ai_api, join, legal, public, admin, api, cities_admin, comandas, commercial, courier_api, logistics_admin, merchant_ai, mobile_api, payments_api, pos_admin, pos_api, rides_admin, rides_api, applications_admin, whatsapp_admin, whatsapp_api, claims_admin, menu3d_admin, menu_import_admin, errands_admin, help_admin, site, partners_admin, live_map, mobile_account, mobile_errands, mobile_order_extras, mobile_points
+from .routers import accounts_web, ai_api, join, legal, public, admin, api, cities_admin, comandas, commercial, courier_api, logistics_admin, merchant_ai, mobile_api, payments_api, pos_admin, pos_api, rides_admin, rides_api, applications_admin, whatsapp_admin, whatsapp_api, claims_admin, menu3d_admin, menu_import_admin, errands_admin, help_admin, site, partners_admin, live_map, seo_pages, mobile_account, mobile_errands, mobile_order_extras, mobile_points
 from .services import csrf, owner_alerts, platform
 from .services.monitoring import init_sentry
 from .services.ratelimit import api_limiter, client_ip, web_limiter
@@ -63,6 +63,7 @@ app.include_router(accounts_web.router)
 app.include_router(legal.router)
 app.include_router(join.router)
 app.include_router(site.router)
+app.include_router(seo_pages.router)
 # panel: todo envio de formulario necesita el token CSRF de la sesion (ver services/csrf.py)
 PANEL = [Depends(csrf.protect)]
 app.include_router(comandas.router, prefix='/admin/comandas', dependencies=PANEL)
