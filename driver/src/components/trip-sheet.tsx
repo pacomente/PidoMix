@@ -81,6 +81,7 @@ function PaymentBox({ trip, st, c }: { trip: Trip; st: St; c: Palette }) {
         <Text style={[st.collectLabel, st.pendingLabel, { flex: 1 }]}>{p.transfer_pending ? '⚠ TRANSFERENCIA SIN CONFIRMAR' : '💵 Cobrás en efectivo'}</Text>
         <Text style={[st.collectValue, { color: c.cashText }]}>{money(trip.collect)}</Text>
       </View>
+      {trip.discounts ? <Text style={st.collectHint}>🎁 El cliente usó {money(trip.discounts)} en puntos Trappi: ya está descontado, cobrale solo {money(trip.collect)}.</Text> : null}
       {p.transfer_pending
         ? <Text style={st.collectHint}>El cliente eligió transferencia pero el local todavía no la confirmó. Cobrale o pedile al local que la confirme (se actualiza solo).</Text>
         : p.cash_with ? <Text style={st.collectHint}>Paga con {money(p.cash_with)}{p.change ? ` · llevá ${money(p.change)} de vuelto` : ''}</Text> : null}
@@ -96,7 +97,7 @@ function PickupBox({ trip, st }: { trip: Trip; st: St }) {
       <View style={[st.collect, st.pending]}>
         <Text style={[st.collectLabel, st.pendingLabel]}>💵 PAGALE AL LOCAL EN EFECTIVO</Text>
         <Text style={st.collectValue}>{money(payStore)}</Text>
-        <Text style={st.collectHint}>Cuando le pagues, el local te dicta el código de retiro. Después, al entregar, le cobrás al cliente {money(trip.collect)} (productos + envío).</Text>
+        <Text style={st.collectHint}>Cuando le pagues, el local te dicta el código de retiro. Después, al entregar, le cobrás al cliente {money(trip.collect)}{trip.discounts ? ` (ya con ${money(trip.discounts)} de puntos Trappi descontados)` : ' (productos + envío)'}.</Text>
       </View>
     );
   }

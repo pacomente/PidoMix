@@ -79,6 +79,8 @@ export type Offer = {
   collect?: number;
   /** efectivo que le paga al local al retirar (cadetes de Trappi, pedidos en efectivo) */
   pay_store?: number;
+  /** puntos Trappi / descuentos de Trappi que usó el cliente (ya restados de collect y pay_store) */
+  discounts?: number;
   payout?: Payout;
   /** se suma a un viaje que ya tiene (varios pedidos a la vez): lo retira junto en el mismo local */
   batch?: boolean;
@@ -99,6 +101,8 @@ export type Trip = {
   total: number;
   /** lo que hay que cobrarle al cliente (0 si ya pagó) */
   collect: number;
+  /** puntos Trappi / descuentos de Trappi que usó el cliente (ya restados de collect y pay_store) */
+  discounts?: number;
   payment: TripPayment;
   pin_required: boolean;
   /** hay que cargar el código de retiro que te dicta el local (lo tiene en la comanda) */

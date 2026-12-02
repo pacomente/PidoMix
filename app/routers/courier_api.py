@@ -146,6 +146,7 @@ def offer_json(db: Session, offer, courier: Courier, trips: list | None = None) 
         'paid_online': o.payment_method in payments.ONLINE,
         'collect': 0 if (payments.is_paid(o) or o.payment_method in payments.ONLINE) else num(o.total),
         'pay_store': store_payment(db, o, courier),
+        'discounts': num((o.points_discount or 0) + (o.voucher_discount or 0)),
         'payout': payout_json(*reversed(dispatch.payout_for(platform.for_city(db, cities.of_order(o)), o, offer.surge))),
         # se suma a un viaje que ya tiene (varios pedidos a la vez): retira todo junto en el mismo local
         'batch': bool(trips), 'batch_count': len(trips) + 1 if trips else None,
@@ -188,6 +189,8 @@ def trip_json(db: Session, o: Order, courier: Courier) -> dict:
         'order_id': o.id, 'status': o.status.value, 'stage': 'dropoff' if picked else 'pickup',
         'ready': o.status == OrderStatus.LISTO, 'earnings': num(o.courier_pay if o.courier_pay is not None else o.shipping), 'total': num(o.total),
         'collect': num(payments.to_collect(o)),  # 0 si ya esta pagado
+        # puntos Trappi y descuentos de Trappi que usó el cliente: ya están restados de lo que se cobra y de lo que se le paga al local
+        'discounts': num((o.points_discount or 0) + (o.voucher_discount or 0)),
         'payment': payment_json(o),
         'pin_required': dispatch.pin_required(db, o),
         # codigo de retiro: lo tiene el local en la comanda; se lo dicta al cadete, que lo carga para confirmar el retiro

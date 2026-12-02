@@ -79,7 +79,10 @@ def store_cash_amount(db: Session, order: Order) -> Decimal | None:
         return None
     b = plans.breakdown(order)
     amount = b['products'] if cfg['fleet_cash_store_amount'] == 'products' else b['merchant_amount']
-    return max(money(amount), ZERO)
+    # nunca más de lo que el cliente le paga al cadete por los productos: si usó puntos Trappi o un descuento de Trappi,
+    # eso ya no viene en la plata que cobra. La parte de Trappi se le acredita al local en su liquidación (on_pickup).
+    paid_for_products = b['products'] - b['points'] - b['voucher']
+    return max(min(money(amount), money(paid_for_products)), ZERO)
 
 
 def on_pickup(db: Session, order: Order, courier: Courier) -> None:

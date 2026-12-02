@@ -1706,3 +1706,51 @@ def test_retention_reminder_vouchers_and_budget(env):
         email.set_outbox(None)
         for k in keys:
             setting(k, None)
+
+
+def test_points_with_fleet_courier_cash(env):
+    """Puntos Trappi en un pedido en efectivo de la flota: el cadete le cobra al cliente el total con los puntos descontados
+    y al local le paga lo que el cliente pagó por los productos (no el precio lleno); la parte de Trappi se le acredita al local."""
+    from app.db import SessionLocal
+    from app.models import ClientAccount, Courier, LedgerEntry, Order, OrderStatus
+    from app.services import accounts, dispatch, loyalty, plans
+    from app.services.orders import set_status
+    fleet_store(); clear_zones(); zone()
+    for k, v in (("loyalty_enabled", "1"), ("loyalty_pesos_per_point", "100"), ("loyalty_point_value", "1"), ("loyalty_min_redeem", "100"),
+                 ("loyalty_max_percent", "50")):
+        setting(k, v)
+    try:
+        with SessionLocal() as db:
+            acct = ClientAccount(email="pts-flota@test.com", name="Pía"); db.add(acct); db.commit()
+            token, aid = accounts.app_token(acct), acct.id
+            loyalty.adjust(db, aid, 5000, "regalo", None); db.commit()
+        auth = {"Authorization": f"Bearer {token}"}
+        c = client()
+        body = {"items": [{"product_id": product_id(), "quantity": 3}], "delivery_method": "delivery", "first_name": "Ana", "phone": "2914000000",
+                "address": "Alsina 100", "lat": MID[0], "lng": MID[1], "payment_method": "efectivo", "use_points": True}
+        r = c.post("/api/v1/orders", json=body, headers=auth)
+        assert r.status_code == 200, r.text
+        oid = r.json()["id"]
+        with SessionLocal() as s:
+            o = s.get(Order, oid)
+            pts, products, total, code = D(o.points_discount), D(o.subtotal) - D(o.discount), D(o.total), o.pickup_code
+            assert pts > 0 and total == products + D(o.shipping) - pts
+            b = plans.breakdown(o)
+            assert set_status(o, OrderStatus.CONFIRMADO)
+            dispatch.assign_manual(s, o, s.query(Courier).filter_by(name="Fede Flota").one()); s.commit()
+        h = courier_login(c)
+        trip = c.post("/api/courier/v1/pulse", headers=h, json={"online": True}).json()["trip"]
+        assert trip["collect"] == float(total) and trip["discounts"] == float(pts)
+        assert trip["pay_store"] == float(products - pts)  # antes: el precio lleno (el cadete ponía la diferencia de su bolsillo)
+        assert c.post(f"/api/courier/v1/trip/{oid}/pickup", headers=h, json={"code": code}).status_code == 200
+        with SessionLocal() as s:
+            o = s.get(Order, oid)
+            assert o.pickup_paid == products - pts
+            owed = s.query(LedgerEntry).filter_by(order_id=oid, account="merchant").one()
+            assert owed.amount == b["merchant_amount"] - (products - pts)  # el local recibe todo lo suyo: efectivo + liquidación
+            assert o.pickup_paid + owed.amount == b["merchant_amount"]
+            # al cadete le queda exactamente el envío para rendir: nunca pone plata
+            assert total - o.pickup_paid == D(o.shipping)
+    finally:
+        for k in ("loyalty_enabled", "loyalty_pesos_per_point", "loyalty_point_value", "loyalty_min_redeem", "loyalty_max_percent"):
+            setting(k, None)
