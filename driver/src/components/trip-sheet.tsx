@@ -43,7 +43,7 @@ function Steps({ pickup, st }: { pickup: boolean; st: St }) {
 /** Varios pedidos a la vez: las paradas del viaje en orden (la primera es la que estás haciendo). */
 function Stops({ stops, current, st, c }: { stops: Stop[]; current: number; st: St; c: Palette }) {
   const [open, setOpen] = useState(false);
-  const i = stops.findIndex(s => s.order_id === current);
+  const i = Math.max(0, stops.findIndex(s => s.order_id === current));
   return (
     <View style={st.stops}>
       <Pressable onPress={() => setOpen(o => !o)} style={st.stopsHead} accessibilityRole="button" accessibilityLabel={open ? 'Ocultar las paradas' : 'Ver las paradas del viaje'}>
@@ -116,6 +116,7 @@ function CodeEntry({ title, hint, label, button, variant, busy, onSend, onCancel
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const send = async () => {
+    if (busy || code.length !== 4) return;
     setError(null);
     const err = await onSend(code);
     if (err) { setError(err); setCode(''); }
@@ -132,7 +133,7 @@ function CodeEntry({ title, hint, label, button, variant, busy, onSend, onCancel
           </View>
         ))}
         <TextInput value={code} onChangeText={v => { setCode(v.replace(/\D/g, '').slice(0, 4)); setError(null); }} keyboardType="number-pad" maxLength={4} autoFocus caretHidden
-          style={st.pinHidden} accessibilityLabel={label} onSubmitEditing={() => code.length === 4 && send()} />
+          style={st.pinHidden} accessibilityLabel={label} onSubmitEditing={send} />
       </View>
       {!!error && <Text style={st.pinError}>{error}</Text>}
       <Button big variant={variant} title={button} disabled={code.length !== 4} loading={busy} onPress={send} />
@@ -185,6 +186,9 @@ export function TripSheet({ trip, stops = [], busy, eta, onPickup, onDeliver, on
   const phone = pickup ? trip.store.phone : trip.customer.phone;
   const main = mode === 'main';
   const [arriveErr, setArriveErr] = useState<string | null>(null);
+  const [actionErr, setActionErr] = useState<string | null>(null);
+  const slidePickup = async () => { setActionErr(null); setActionErr(await onPickup('')); };
+  const slideDeliver = async () => { setActionErr(null); setActionErr(await onDeliver('')); };
   const arrivedNow = !!trip.safety?.arrived;
   const arrive = async () => { if (!onArrived) return; setArriveErr(await onArrived()); };
 
@@ -260,14 +264,16 @@ export function TripSheet({ trip, stops = [], busy, eta, onPickup, onDeliver, on
         <>
           {trip.pickup_code_required
             ? <Button big variant="go" icon="keypad" title="Retirar · cargar el código" loading={busy} onPress={() => setMode('code')} />
-            : <SlideButton title={trip.pay_store ? `Pagué ${money(trip.pay_store)} y retiré` : 'Retiré el pedido'} loading={busy} onConfirm={() => { onPickup(''); }} />}
+            : <SlideButton title={trip.pay_store ? `Pagué ${money(trip.pay_store)} y retiré` : 'Retiré el pedido'} loading={busy} onConfirm={slidePickup} />}
+          {!!actionErr && <Text style={st.pinError}>{actionErr}</Text>}
           <Pressable onPress={() => setMode('release')} style={st.release}><Text style={st.releaseText}>No puedo llevar este pedido</Text></Pressable>
         </>
       ) : (
         <>
           {trip.pin_required
             ? <Button big variant="money" icon="keypad" title="Entregar · pedir PIN" loading={busy} onPress={() => setMode('pin')} />
-            : <SlideButton variant="money" title={trip.collect ? `Cobré ${money(trip.collect)} y entregué` : 'Entregué el pedido'} loading={busy} onConfirm={() => { onDeliver(''); }} />}
+            : <SlideButton variant="money" title={trip.collect ? `Cobré ${money(trip.collect)} y entregué` : 'Entregué el pedido'} loading={busy} onConfirm={slideDeliver} />}
+          {!!actionErr && <Text style={st.pinError}>{actionErr}</Text>}
           {!trip.failed && !!trip.fail_reasons?.length && (
             <Pressable onPress={() => setMode('fail')} style={st.release}><Text style={st.releaseText}>No pude entregar</Text></Pressable>
           )}

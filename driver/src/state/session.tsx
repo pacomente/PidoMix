@@ -42,6 +42,8 @@ type Session = {
   rideStart: (rideId: number, pin: string) => Promise<string | null>;
   clearDelivery: () => void;
   refresh: () => Promise<void>;
+  /** volver a cargar todo (cuando abrió la app sin conexión) */
+  reload: () => Promise<void>;
 };
 
 const Ctx = createContext<Session | null>(null);
@@ -155,6 +157,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { if (!active) stopGps(); }, [active, stopGps]);
 
+  // entró (o abrió la app) sin señal o con el servidor despertando: sin estado no hay pulso, así que reintenta solo
+  const reload = useCallback(async () => {
+    try { apply(await api.me()); } catch (e) { await handleError(e, true); }
+  }, [apply, handleError]);
+  useEffect(() => {
+    if (!ready || !loggedIn || state) return;
+    const t = setInterval(reload, 5000);
+    const sub = AppState.addEventListener('change', s => s === 'active' && reload());
+    return () => { clearInterval(t); sub.remove(); };
+  }, [ready, loggedIn, state, reload]);
+
   const login = useCallback(async (phone: string, pin: string) => {
     setBusy(true); setError(null);
     try {
@@ -210,7 +223,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       apply(s);
       return null;
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 409 || e.status === 429)) return e.message;  // PIN mal: se muestra en el panel
+      if (e instanceof ApiError && (e.status === 409 || e.status === 429)) { pulse(); return e.message; }  // PIN mal (o el pedido cambió): se muestra en el panel
       await handleError(e);
       pulse();
       return e instanceof Error ? e.message : 'No se pudo marcar entregado.';
@@ -224,7 +237,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       playConfirm();
       return null;
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 409 || e.status === 429)) return e.message;  // código mal: se muestra en el panel
+      if (e instanceof ApiError && (e.status === 409 || e.status === 429)) { pulse(); return e.message; }  // código mal (o el pedido cambió): se muestra en el panel
       await handleError(e);
       pulse();
       return e instanceof Error ? e.message : 'No se pudo marcar retirado.';
@@ -280,8 +293,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Session>(() => ({
     ready, loggedIn, state, position, error, offline, busy, lastDelivery, login, logout, goOnline, goOffline, act, deliver, pickup, arrived, fail, rideAct, rideStart,
-    clearDelivery: () => setLastDelivery(null), refresh: pulse,
-  }), [ready, loggedIn, state, position, error, offline, busy, lastDelivery, login, logout, goOnline, goOffline, act, deliver, pickup, arrived, fail, rideAct, rideStart, pulse]);
+    clearDelivery: () => setLastDelivery(null), refresh: pulse, reload,
+  }), [ready, loggedIn, state, position, error, offline, busy, lastDelivery, login, logout, goOnline, goOffline, act, deliver, pickup, arrived, fail, rideAct, rideStart, pulse, reload]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

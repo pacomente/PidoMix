@@ -23,11 +23,12 @@ export default function Estilo() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const [tries, setTries] = useState(0);
   useEffect(() => {
-    api.style().then(s => { setCat(s); setAvatar(s.avatar ?? ''); setColor(s.color); }).catch(e => setError(e instanceof Error ? e.message : 'No pudimos cargar los estilos.'));
-  }, []);
+    api.style().then(s => { setCat(s); setAvatar(s.avatar ?? ''); setColor(s.color); setError(null); }).catch(e => setError(e instanceof Error ? e.message : 'No pudimos cargar los estilos.'));
+  }, [tries]);
 
-  if (!cat) return <View style={st.center}>{error ? <Text style={st.err}>{error}</Text> : <ActivityIndicator color={c.ink} size="large" />}</View>;
+  if (!cat) return <View style={st.center}>{error ? <><Text style={st.err}>{error}</Text><Button title="Reintentar" variant="light" onPress={() => { setError(null); setTries(n => n + 1); }} /></> : <ActivityIndicator color={c.ink} size="large" />}</View>;
 
   const hex = cat.colors.find(x => x.key === color)?.hex ?? c.go;
   const emoji = cat.avatars.find(a => a.key === avatar)?.emoji ?? null;
