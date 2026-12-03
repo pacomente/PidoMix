@@ -1,0 +1,27 @@
+{% extends 'admin/_layout.html' %}
+{% block title %}Estado del sistema — Trappi{% endblock %}
+{% block page_title %}Estado del sistema{% endblock %}
+{% block content %}
+<p class="muted">Cómo anda el servidor ahora mismo (últimos 15 minutos). Se actualiza solo cada 15 segundos. Los datos se reinician cuando el servidor se reinicia; los errores con detalle quedan en Sentry{% if not s.sentry %} (todavía no está configurado: cargá <code>SENTRY_DSN</code> en Render){% endif %}.</p>
+<div class="stat-row" id="sys-kpis">
+  <div><b data-k="health">{{ '✅ Bien' if s.db.ok and not s.errors_5xx else ('⚠️ Con errores' if s.db.ok else '🔴 Base caída') }}</b><span>Estado</span></div>
+  <div><b data-k="rpm">{{ (s.requests / 15)|round(1) }}</b><span>Visitas por minuto</span></div>
+  <div><b data-k="p95">{{ s.p95_ms if s.p95_ms is not none else '–' }} ms</b><span>Respuesta lenta (p95) · normal {{ s.p50_ms if s.p50_ms is not none else '–' }} ms</span></div>
+  <div><b data-k="err">{{ s.errors_5xx }}</b><span>Errores del servidor (5xx)</span></div>
+  <div><b data-k="db">{{ s.db.ms }} ms</b><span>Base de datos{% if s.db.connections %} · {{ s.db.connections.in_use }} conexiones en uso{% endif %}{% if s.db.size_mb %} · {{ s.db.size_mb }} MB{% endif %}</span></div>
+  <div><b data-k="mem">{{ s.memory_mb or '–' }} MB</b><span>Memoria (el plan gratis tiene {{ s.memory_limit_mb }} MB)</span></div>
+</div>
+<div class="detail-grid">
+  <div class="panel"><div class="panel-header"><h2>Visitas por minuto</h2></div><div class="panel-body" id="sys-chart">
+    {% set mx = (s.per_minute|map(attribute='requests')|max) if s.per_minute else 1 %}
+    <div style="display:flex;align-items:flex-end;gap:4px;height:120px">{% for m in s.per_minute %}<div title="{{ m.minute }}: {{ m.requests }} visitas{{ ', ' ~ m.errors ~ ' errores' if m.errors }}" style="flex:1;background:{{ '#C6402C' if m.errors else '#6C2BD9' }};border-radius:4px 4px 0 0;height:{{ (m.requests / (mx or 1) * 100)|round }}%;min-height:2px"></div>{% else %}<p class="muted">Todavía no hay datos.</p>{% endfor %}</div>
+  </div></div>
+  <div class="panel"><div class="panel-header"><h2>Lo más lento</h2></div><div class="panel-body">
+    <table class="admin-table"><thead><tr><th>Ruta</th><th class="num">Veces</th><th class="num">Promedio</th><th class="num">Máximo</th></tr></thead><tbody>
+    {% for r in s.slow_routes %}<tr><td><code>{{ r.route }}</code></td><td class="num">{{ r.count }}</td><td class="num">{{ r.avg_ms }} ms</td><td class="num">{{ r.max_ms }} ms</td></tr>{% else %}<tr class="empty-row"><td colspan="4">Sin datos todavía.</td></tr>{% endfor %}
+    </tbody></table>
+  </div></div>
+</div>
+<p class="muted-small">Encendido hace {{ (s.uptime_s // 3600) }} h {{ (s.uptime_s % 3600) // 60 }} min · {{ s.in_flight }} pedidos HTTP en curso · {{ s.environment }}{% if s.release %} · versión {{ s.release }}{% endif %}. Para que te avise si el sitio se cae, usá UptimeRobot (gratis) con <code>/health</code>.</p>
+<script>setTimeout(function(){ if(!document.hidden) location.reload(); else document.addEventListener('visibilitychange', function(){ if(!document.hidden) location.reload(); }); }, 15000);</script>
+{% endblock %}

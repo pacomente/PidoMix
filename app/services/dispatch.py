@@ -14,6 +14,7 @@ No hay un proceso aparte: tick() avanza las ofertas y lo llaman el pulso de la a
 repartidor (cada pocos segundos), la pantalla de comandas y cada cambio de estado.
 """
 import secrets
+import logging
 import threading
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -268,6 +269,8 @@ def pay_for(db: Session, order: Order, multiplier=None):
 
 
 def _assign(db: Session, order: Order, courier: Courier, now: datetime, multiplier=None) -> None:
+    from .observability import order_log
+    order_log(order.id, 'cadete asignado', courier_id=courier.id, fleet=courier.store_id is None)
     import json
     pay, detail = payout_for(platform.for_city(db, cities.of_order(order)), order, multiplier)
     order.courier_id, order.courier_assigned_at, order.courier_pay = courier.id, now, pay
@@ -327,6 +330,8 @@ def unassign(db: Session, order: Order, by_courier: bool = False, now: datetime 
     if order.status == OrderStatus.EN_CAMINO:
         raise DispatchError('El pedido ya salió con el repartidor.')
     now = now or datetime.utcnow()
+    from .observability import order_log
+    order_log(order.id, 'cadete liberado', logging.WARNING, courier_id=order.courier_id, by_courier=by_courier)
     if by_courier and order.courier_id:  # a el no se le vuelve a ofrecer este pedido
         db.add(DeliveryOffer(order_id=order.id, courier_id=order.courier_id, status='rejected', created_at=now, expires_at=now))
     order.courier_id = order.courier_assigned_at = order.courier_pay = None
@@ -367,6 +372,8 @@ FAIL_REASONS = {
 def report_failed(db: Session, courier: Courier, order: Order, reason: str, note: str = '', now: datetime | None = None) -> None:
     """El cadete no pudo entregar: queda avisado en la comanda para que el local (o Trappi) lo cancele.
     El pedido sigue siendo suyo: si el cliente aparece, lo puede entregar igual. No hace commit."""
+    from .observability import order_log
+    order_log(order.id, 'no se pudo entregar', logging.WARNING, courier_id=courier.id, reason=reason)
     if order.courier_id != courier.id or order.status != OrderStatus.EN_CAMINO:
         raise DispatchError('Solo se puede reportar un pedido que llevás en camino.')
     if not plans.fleet_security(order):

@@ -331,6 +331,8 @@ def handle_notification(db: Session, payload: dict, query, headers) -> str:
         raise
     event.result = result[:255]
     db.commit()
+    from .observability import order_log
+    order_log(None, 'aviso de Mercado Pago', payment_id=resource, result=result[:120])
     return result
 
 
@@ -370,7 +372,8 @@ def sync_payment(db: Session, mp_payment_id: str, collector_id: str = '') -> str
     ref = str(data.get('external_reference') or '')
     if not ref.startswith('trappi-order-') or not ref.removeprefix('trappi-order-').isdigit():
         return 'ignorado: no es un pedido de Trappi'
-    order = db.get(Order, int(ref.removeprefix('trappi-order-')))
+    # bloquea el pedido hasta terminar: si llegan dos avisos del mismo pago a la vez, el segundo espera y ve el primero
+    order = db.get(Order, int(ref.removeprefix('trappi-order-')), with_for_update=db.bind.dialect.name == 'postgresql')
     if not order or order.store_id != acct.store_id:
         return 'rechazado: el pedido no corresponde a esa cuenta'
     collector = str(data.get('collector_id') or (data.get('collector') or {}).get('id') or '')

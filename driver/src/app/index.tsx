@@ -38,7 +38,7 @@ export default function Home() {
   const insets = useSafeAreaInsets();
   const c = useColors(), st = useSt(c);
   const { goal, welcomeSeen, loaded: prefsLoaded } = usePrefs();
-  const { ready, loggedIn, state, position, error, offline, busy, goOnline, goOffline, act, deliver, pickup, arrived, fail, rideAct, rideStart, lastDelivery, clearDelivery, reload, logout } = useSession();
+  const { ready, loggedIn, state, position, error, offline, busy, goOnline, goOffline, act, deliver, pickup, arrived, fail, rideAct, rideStart, lastDelivery, clearDelivery, reload, logout, pending } = useSession();
   const [sheetH, setSheetH] = useState(220);
   const [goingTo, setGoingTo] = useState<string | null>(null);  // la zona a la que eligió ir
   const [overviewFor, setOverviewFor] = useState<string | null>(null);  // eligió ver todo el recorrido (en vez de seguirlo) para este destino
@@ -150,10 +150,12 @@ export default function Home() {
           </View>
         </View>
       )}
-      {offline && (
+      {(offline || pending) && (
         <View style={[st.offline, { top: bannerTop }]}>
           <Ionicons name="cloud-offline" size={18} color="#3D2A00" />
-          <Text style={st.offlineText}>Sin conexión · reintentando…</Text>
+          <Text style={st.offlineText}>{pending
+            ? `${pending.kind === 'deliver' ? 'Entrega' : 'Retiro'} del #${pending.orderId} guardado · se confirma al volver la señal`
+            : 'Sin conexión · reintentando…'}</Text>
         </View>
       )}
       {!!error && !offline && <View style={[st.error, { top: bannerTop }]}><Text style={st.errorText}>{error}</Text></View>}
@@ -263,8 +265,8 @@ const useSt = themed(c => ({
   earnLabel: { color: c.dark ? '#555' : '#BBB', fontSize: 11.5, fontWeight: '700' },
   cashBlocked: { position: 'absolute', left: 16, right: 16, backgroundColor: '#3A0D08', padding: 12, borderRadius: radius.sm, gap: 2 },
   cashBlockedSub: { color: '#FFD3CC', textAlign: 'center', fontSize: 13 },
-  offline: { position: 'absolute', alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.warn, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 8, elevation: 6 },
-  offlineText: { color: '#3D2A00', fontWeight: '900' },
+  offline: { position: 'absolute', alignSelf: 'center', maxWidth: '92%', flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.warn, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 8, elevation: 6 },
+  offlineText: { color: '#3D2A00', fontWeight: '900', flexShrink: 1 },
   error: { position: 'absolute', left: 16, right: 16, backgroundColor: c.danger, padding: 12, borderRadius: radius.sm },
   errorText: { color: '#fff', fontWeight: '700', textAlign: 'center' },
   delivered: { position: 'absolute', left: 40, right: 40, backgroundColor: c.money, padding: 14, borderRadius: radius.md, alignItems: 'center' },

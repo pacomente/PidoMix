@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     admin_password: str = 'change-me'
     # centro del mapa cuando todavia no sabemos donde esta el cliente (lat,lng)
     map_default_center: str = '-38.7183,-62.2663'
+    # logs: 'json' (uno por línea, para filtrar en Render), 'text', o vacío = json en producción y texto en desarrollo
+    log_format: str = ''
     # conexiones a la base de datos (Render Postgres gratis admite unas 100)
     db_pool_size: int = 10
     db_max_overflow: int = 10
