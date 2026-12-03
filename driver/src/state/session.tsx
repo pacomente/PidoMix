@@ -23,6 +23,8 @@ type Session = {
   offline: boolean;
   busy: boolean;
   lastDelivery: Delivered | null;
+  /** retiro o entrega hecha sin señal: queda guardada y se confirma sola cuando vuelve la señal */
+  pending: Pending | null;
   login: (phone: string, pin: string) => Promise<void>;
   logout: () => Promise<void>;
   goOnline: () => Promise<void>;
@@ -42,9 +44,18 @@ type Session = {
   rideStart: (rideId: number, pin: string) => Promise<string | null>;
   clearDelivery: () => void;
   refresh: () => Promise<void>;
+  /** volver a cargar todo (cuando abrió la app sin conexión) */
+  reload: () => Promise<void>;
 };
 
+/** acción hecha sin señal, guardada en el teléfono hasta que el servidor la confirme */
+export type Pending = { kind: 'pickup' | 'deliver'; orderId: number; code: string; at: number; tries: number };
+
 const Ctx = createContext<Session | null>(null);
+const OFFLINE_MSG = 'Sin señal: lo guardamos en el teléfono y se confirma solo apenas vuelva la señal. Seguí con el pedido.';
+/** no llegó al servidor (sin señal o el servidor despertando): se puede reintentar más tarde */
+const offlineFail = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status === 502 || e.status === 503 || e.status === 504) && !e.maintenance;
+const backoff = (tries: number) => Math.min(60000, 4000 * 2 ** tries);  // 4 s, 8 s, 16 s… hasta 1 min
 const IDLE_PULSE_MS = 6000;
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -57,6 +68,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
   const [lastDelivery, setLastDelivery] = useState<Session['lastDelivery']>(null);
+  const [pending, setPendingState] = useState<Pending | null>(null);
+  const pendingRef = useRef<Pending | null>(null);
+  const setPending = useCallback((p: Pending | null) => {
+    pendingRef.current = p; setPendingState(p);
+    if (p) save('pending', p); else remove('pending');
+  }, []);
+  const cacheKey = useRef('');
   const posRef = useRef<Coords | null>(null);
   const watchRef = useRef<Location.LocationSubscription | null>(null);
   const offerSeen = useRef<string | null>(null);
@@ -68,6 +86,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setState(s);
     setError(null);
     setOffline(false);
+    // copia en el teléfono del viaje en curso: si se va la señal (o se reinicia la app) sigue viendo dirección, cobro y PIN
+    const snap = JSON.stringify([s.trip?.order_id, s.trip?.stage, s.trips?.length, s.ride?.id, s.ride?.status, s.courier.online, s.trip?.collect, s.trip?.failed]);
+    if (snap !== cacheKey.current) {
+      cacheKey.current = snap;
+      save('lastState', { ...s, offer: null, ride_offer: null, demand: null });
+    }
     // la oferta suena una vez (un pedido o, para los conductores de empresas, un viaje)
     const key = s.offer ? `o${s.offer.id}` : s.ride_offer ? `r${s.ride_offer.id}` : null;
     if (key && key !== offerSeen.current) {
@@ -103,7 +127,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (t) {
         setToken(t);
         setLoggedIn(true);
-        try { apply(await api.me()); registerPush(); } catch (e) { await handleError(e); }
+        const saved = await load<Pending | null>('pending', null);
+        if (saved) { pendingRef.current = saved; setPendingState(saved); }
+        try { apply(await api.me()); registerPush(); } catch (e) {
+          await handleError(e);
+          const cached = await load<State | null>('lastState', null);
+          if (cached && e instanceof ApiError && e.status !== 401) setState(cached);  // sin señal: el último viaje guardado
+        }
       }
       setReady(true);
     })();
@@ -155,6 +185,41 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { if (!active) stopGps(); }, [active, stopGps]);
 
+  // la acción guardada sin señal: se reintenta sola (4 s, 8 s, 16 s… hasta 1 min) y al volver a la app
+  const flush = useCallback(async () => {
+    const p = pendingRef.current;
+    if (!p) return;
+    try {
+      const s = p.kind === 'deliver' ? await api.deliver(p.orderId, p.code) : await api.pickup(p.orderId, p.code);
+      setPending(null);
+      playConfirm();
+      if (s.delivered) setLastDelivery(s.delivered);
+      apply(s);
+    } catch (e) {
+      if (offlineFail(e)) { setPending({ ...p, tries: p.tries + 1 }); return; }
+      setPending(null);  // el servidor lo rechazó (PIN mal, pedido cancelado…): se muestra y el cadete lo resuelve
+      setError(`No se pudo confirmar ${p.kind === 'deliver' ? 'la entrega' : 'el retiro'} del pedido #${p.orderId}: ${e instanceof Error ? e.message : 'error'}`);
+      pulse();
+    }
+  }, [apply, pulse, setPending]);
+  useEffect(() => {
+    if (!pending || !loggedIn) return;
+    const t = setTimeout(flush, backoff(pending.tries));
+    const sub = AppState.addEventListener('change', s => s === 'active' && flush());
+    return () => { clearTimeout(t); sub.remove(); };
+  }, [pending, loggedIn, flush]);
+
+  // entró (o abrió la app) sin señal o con el servidor despertando: sin estado no hay pulso, así que reintenta solo
+  const reload = useCallback(async () => {
+    try { apply(await api.me()); } catch (e) { await handleError(e, true); }
+  }, [apply, handleError]);
+  useEffect(() => {
+    if (!ready || !loggedIn || state) return;
+    const t = setInterval(reload, 5000);
+    const sub = AppState.addEventListener('change', s => s === 'active' && reload());
+    return () => { clearInterval(t); sub.remove(); };
+  }, [ready, loggedIn, state, reload]);
+
   const login = useCallback(async (phone: string, pin: string) => {
     setBusy(true); setError(null);
     try {
@@ -184,8 +249,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const isOnline = !!state?.courier.online;
   const logout = useCallback(async () => {
     try { if (isOnline) await api.pulse({ online: false }); } catch { /* sin conexion: se desconecta solo en 5 min */ }
-    stopGps(); setToken(null); await remove('token'); setLoggedIn(false); setState(null);
-  }, [isOnline, stopGps]);
+    stopGps(); setToken(null); await remove('token'); await remove('lastState'); setPending(null); setLoggedIn(false); setState(null);
+  }, [isOnline, stopGps, setPending]);
 
   const act = useCallback(async (action: 'accept' | 'reject' | 'pickup' | 'release', id: number) => {
     setBusy(true);
@@ -210,12 +275,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       apply(s);
       return null;
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 409 || e.status === 429)) return e.message;  // PIN mal: se muestra en el panel
+      if (e instanceof ApiError && (e.status === 409 || e.status === 429)) { pulse(); return e.message; }  // PIN mal (o el pedido cambió): se muestra en el panel
+      if (offlineFail(e)) { setOffline(true); setPending({ kind: 'deliver', orderId, code: pin, at: Date.now(), tries: 0 }); return OFFLINE_MSG; }
       await handleError(e);
       pulse();
       return e instanceof Error ? e.message : 'No se pudo marcar entregado.';
     } finally { setBusy(false); }
-  }, [apply, handleError, pulse]);
+  }, [apply, handleError, pulse, setPending]);
 
   const pickup = useCallback(async (orderId: number, code: string) => {
     setBusy(true);
@@ -224,12 +290,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       playConfirm();
       return null;
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 409 || e.status === 429)) return e.message;  // código mal: se muestra en el panel
+      if (e instanceof ApiError && (e.status === 409 || e.status === 429)) { pulse(); return e.message; }  // código mal (o el pedido cambió): se muestra en el panel
+      if (offlineFail(e)) { setOffline(true); setPending({ kind: 'pickup', orderId, code, at: Date.now(), tries: 0 }); return OFFLINE_MSG; }
       await handleError(e);
       pulse();
       return e instanceof Error ? e.message : 'No se pudo marcar retirado.';
     } finally { setBusy(false); }
-  }, [apply, handleError, pulse]);
+  }, [apply, handleError, pulse, setPending]);
 
   const arrived = useCallback(async (orderId: number) => {
     setBusy(true);
@@ -279,9 +346,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [apply, handleError, pulse]);
 
   const value = useMemo<Session>(() => ({
-    ready, loggedIn, state, position, error, offline, busy, lastDelivery, login, logout, goOnline, goOffline, act, deliver, pickup, arrived, fail, rideAct, rideStart,
-    clearDelivery: () => setLastDelivery(null), refresh: pulse,
-  }), [ready, loggedIn, state, position, error, offline, busy, lastDelivery, login, logout, goOnline, goOffline, act, deliver, pickup, arrived, fail, rideAct, rideStart, pulse]);
+    ready, loggedIn, state, position, error, offline, busy, lastDelivery, pending, login, logout, goOnline, goOffline, act, deliver, pickup, arrived, fail, rideAct, rideStart,
+    clearDelivery: () => setLastDelivery(null), refresh: pulse, reload,
+  }), [ready, loggedIn, state, position, error, offline, busy, lastDelivery, pending, login, logout, goOnline, goOffline, act, deliver, pickup, arrived, fail, rideAct, rideStart, pulse, reload]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

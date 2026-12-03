@@ -25,6 +25,7 @@ export function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; o
   const totalKm = (offer.to_store_km ?? 0) + (offer.trip_km ?? 0);
   const perKm = totalKm >= 0.3 ? offer.earnings / totalKm : null;
   const urgent = left <= 10;
+  const expired = left <= 0;  // se venció: ya no se puede aceptar (el próximo pulso la saca)
 
   return (
     <View style={st.card}>
@@ -78,8 +79,8 @@ export function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; o
         <Pressable onPress={onReject} disabled={busy} style={({ pressed }) => [st.reject, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityLabel="Rechazar el viaje">
           <Text style={st.rejectText}>Rechazar</Text>
         </Pressable>
-        <Pressable onPress={onAccept} disabled={busy} style={({ pressed }) => [st.accept, busy && { opacity: 0.6 }, pressed && { transform: [{ scale: 0.98 }] }]} accessibilityRole="button" accessibilityLabel={`Aceptar el viaje, quedan ${left} segundos`}>
-          <Text style={st.acceptText}>{busy ? 'Aceptando…' : offer.batch ? 'Sumar pedido' : 'Aceptar pedido'}</Text>
+        <Pressable onPress={onAccept} disabled={busy || expired} style={({ pressed }) => [st.accept, (busy || expired) && { opacity: 0.6 }, pressed && { transform: [{ scale: 0.98 }] }]} accessibilityRole="button" accessibilityLabel={expired ? 'La oferta se venció' : `Aceptar el viaje, quedan ${left} segundos`}>
+          <Text style={st.acceptText}>{expired ? 'Se venció' : busy ? 'Aceptando…' : offer.batch ? 'Sumar pedido' : 'Aceptar pedido'}</Text>
         </Pressable>
       </View>
       <Text style={st.hint}>{offer.batch ? `Es del mismo local: lo retirás junto con el que ya tenés y lo entregás después.` : 'Si no aceptás, se le ofrece a otro repartidor.'}</Text>

@@ -14,6 +14,8 @@ const DEFAULTS: DriverConfig = {
   pulse_seconds: 4,
   support_whatsapp: null,
 };
+// si en el panel no cargaron el link de descarga, el botón de "Actualizá la app" igual lleva a la última versión
+const DOWNLOAD_FALLBACK = 'https://github.com/pacomente/PidoMix/releases/download/app-android/trappi-repartidor.apk';
 const Ctx = createContext<DriverConfig>(DEFAULTS);
 export const useConfig = () => useContext(Ctx);
 
@@ -47,7 +49,8 @@ export function ConfigGate({ children }: { children: ReactNode }) {
         <Text style={st.icon}>⬆️</Text>
         <Text style={st.title}>Actualizá la app</Text>
         <Text style={st.text}>Hay una versión nueva de Trappi Repartidor. Tenés la {APP_VERSION} y la mínima es la {cfg.app.min_version}.</Text>
-        <Button title="Descargar actualización" variant="go" big onPress={() => Linking.openURL(cfg.app.download_url)} style={{ marginTop: 22, alignSelf: 'stretch' }} />
+        <Button title="Descargar actualización" variant="go" big onPress={() => Linking.openURL(cfg.app.download_url || DOWNLOAD_FALLBACK).catch(() => {})} style={{ marginTop: 22, alignSelf: 'stretch' }} />
+        <Button title="Ya la instalé: reintentar" variant="light" onPress={check} style={{ alignSelf: 'stretch' }} />
       </View>
     );
   }

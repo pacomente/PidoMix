@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 
+import { Button } from '@/components/ui';
 import { api } from '@/lib/api';
 import { money, timeOf } from '@/lib/format';
 import { radius, themed } from '@/lib/theme';
@@ -27,7 +28,7 @@ export default function Caja() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { loadData(); }, [loadData]);
 
-  if (!data) return <View style={st.center}>{error ? <Text style={st.muted}>{error}</Text> : <ActivityIndicator color={c.ink} />}</View>;
+  if (!data) return <View style={st.center}>{error ? <><Text style={st.muted}>{error}</Text><Button title="Reintentar" variant="light" onPress={() => { setError(null); loadData(); }} /></> : <ActivityIndicator color={c.ink} />}</View>;
   if (data.own_store) return <View style={st.center}><Text style={[st.muted, { textAlign: 'center' }]}>Sos repartidor de un local: el efectivo lo rendís directamente al local.</Text></View>;
   const pct = data.limit > 0 ? Math.max(0, Math.min(1, data.pending / data.limit)) : 0;
 

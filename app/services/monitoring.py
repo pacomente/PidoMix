@@ -20,6 +20,12 @@ def _scrub(event, hint):
         request['url'] = re.sub(r'([?&](?:t|token)=)[^&]*', r'\1[oculto]', request['url'])
     request.pop('data', None)
     request.pop('cookies', None)
+    from .observability import order_id_var, request_id_var  # para encontrar el error en los logs
+    tags = event.setdefault('tags', {})
+    if request_id_var.get():
+        tags['request_id'] = request_id_var.get()
+    if order_id_var.get():
+        tags['order_id'] = order_id_var.get()
     return event
 
 

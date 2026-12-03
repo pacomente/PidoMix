@@ -1,4 +1,5 @@
 """Flujo de estados de los pedidos: que cambios se permiten y su historial."""
+import logging
 from datetime import datetime, timedelta
 
 from ..models import Order, OrderEvent, OrderStatus
@@ -68,6 +69,9 @@ STORE_CANCEL_ERROR = ('Una vez aceptado, el pedido lo cancela Trappi: escribinos
 
 def record(order: Order, status: OrderStatus, user=None) -> None:
     order.events.append(OrderEvent(status=status.value, user_id=user.id if user else None, created_at=datetime.utcnow()))
+    from .observability import order_log  # historia del pedido en los logs (sin datos personales)
+    order_log(order.id, 'estado', logging.WARNING if status == OrderStatus.CANCELADO else logging.INFO, status=status.value,
+              store_id=order.store_id, by_user=user.id if user else None, method=order.delivery_method, total=float(order.total or 0))
     from sqlalchemy.orm import object_session as _session
     if _session(order) is not None:  # avisos al navegador del cliente (si los activo en el seguimiento)
         from . import client_push

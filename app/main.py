@@ -1,4 +1,5 @@
 import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import Depends, FastAPI, Request
@@ -14,12 +15,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from .config import settings
 from .db import engine
-from .routers import accounts_web, ai_api, join, legal, public, admin, api, cities_admin, comandas, commercial, courier_api, logistics_admin, merchant_ai, mobile_api, payments_api, pos_admin, pos_api, rides_admin, rides_api, applications_admin, whatsapp_admin, whatsapp_api, claims_admin, menu3d_admin, menu_import_admin, errands_admin, help_admin, site, partners_admin, live_map, seo_pages, mobile_account, mobile_errands, mobile_order_extras, mobile_points
+from .routers import accounts_web, ai_api, join, legal, public, admin, api, cities_admin, comandas, commercial, courier_api, logistics_admin, merchant_ai, mobile_api, payments_api, pos_admin, pos_api, rides_admin, rides_api, applications_admin, whatsapp_admin, whatsapp_api, claims_admin, menu3d_admin, menu_import_admin, errands_admin, help_admin, site, partners_admin, live_map, seo_pages, system_admin, mobile_account, mobile_errands, mobile_order_extras, mobile_points
 from .services import csrf, owner_alerts, platform
 from .services.monitoring import init_sentry
 from .services.ratelimit import api_limiter, client_ip, web_limiter
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s %(message)s')
+from .services import observability
+observability.setup_logging(settings.log_format == 'json' or (settings.is_production and settings.log_format != 'text'))
 logger = logging.getLogger('pidomix')
 init_sentry()  # antes de crear la app, para que Sentry instrumente FastAPI
 BASE = Path(__file__).resolve().parent
@@ -82,6 +84,7 @@ app.include_router(errands_admin.router, prefix='/admin', dependencies=PANEL)
 app.include_router(help_admin.router, prefix='/admin', dependencies=PANEL)
 app.include_router(partners_admin.router, prefix='/admin', dependencies=PANEL)
 app.include_router(live_map.router, prefix='/admin', dependencies=PANEL)
+app.include_router(system_admin.router, prefix='/admin', dependencies=PANEL)
 app.include_router(admin.router, prefix='/admin', dependencies=PANEL)
 app.include_router(rides_api.router, prefix='/api/v1', tags=['viajes'], dependencies=[Depends(mobile_api.require_app_enabled)])
 app.include_router(mobile_api.router, prefix='/api/v1', tags=['app movil'], dependencies=[Depends(mobile_api.require_app_enabled)])
@@ -228,7 +231,8 @@ async def web_maintenance(request: Request, call_next):
 
 
 # Paginas que no cuentan para el limite general: archivos estaticos, salud y el panel (ya pide login)
-RATE_LIMIT_EXEMPT = ('/static', '/health', '/admin', '/favicon')
+# el webhook de Mercado Pago tiene su propio límite (por firma inválida): el general podría frenar avisos de pagos reales
+RATE_LIMIT_EXEMPT = ('/static', '/health', '/admin', '/favicon', '/api/payments/mercadopago/webhook')
 
 
 @app.middleware('http')
@@ -247,6 +251,32 @@ async def rate_limit(request: Request, call_next):
                             '<div style="font-family:system-ui,sans-serif;max-width:520px;margin:15vh auto;padding:24px">'
                             '<h2>Demasiadas visitas seguidas</h2><p>Esperá un minuto y volvé a cargar la página.</p></div>', status_code=429, headers=headers)
     return await call_next(request)
+
+
+_DIGITS = __import__('re').compile(r'/\d+')
+
+
+@app.middleware('http')
+async def observe(request: Request, call_next):
+    """El más externo: request_id, tiempo de cada pedido HTTP y métricas para "Estado del sistema"."""
+    rid = observability.new_request_id(request.headers.get('x-request-id') or request.headers.get('cf-ray'))
+    token = observability.request_id_var.set(rid)
+    start = time.perf_counter()
+    observability.metrics.start()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        response.headers['X-Request-ID'] = rid
+        return response
+    finally:
+        ms = (time.perf_counter() - start) * 1000
+        route = getattr(request.scope.get('route'), 'path', None) or _DIGITS.sub('/{id}', request.url.path)
+        if not route.startswith('/static'):
+            observability.metrics.record(route, status, ms)
+            if status >= 500 or ms > 3000:  # lo raro, con su request_id (lo normal ya lo registra uvicorn)
+                logger.warning('Pedido HTTP lento o con error', extra={'route': route, 'method': request.method, 'status': status, 'ms': round(ms)})
+        observability.request_id_var.reset(token)
 
 
 @app.get('/health/ip')

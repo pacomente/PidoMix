@@ -15,6 +15,8 @@ Cada proveedor lo traduce a su API.
 """
 import json
 import re
+import threading
+import time
 from dataclasses import dataclass, field
 
 import httpx
@@ -60,6 +62,39 @@ def parse_arguments(raw) -> dict:
     return {}
 
 
+class Breaker:
+    """Cortacorriente: si el modelo (Ollama/Groq) falla 2 veces seguidas, durante 2 minutos ni se lo llama y
+    el asistente contesta al instante con las respuestas sin modelo (reglas + datos reales), en vez de hacer
+    esperar a cada cliente hasta el timeout. Pasado ese rato se vuelve a probar solo."""
+    FAILS, OPEN_SECONDS = 2, 120
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.fails, self.until = 0, 0.0
+
+    def is_open(self) -> bool:
+        return time.monotonic() < self.until
+
+    def seconds_left(self) -> int:
+        return max(0, int(self.until - time.monotonic()))
+
+    def failed(self) -> None:
+        with self._lock:
+            self.fails += 1
+            if self.fails >= self.FAILS:
+                self.until = time.monotonic() + self.OPEN_SECONDS
+
+    def ok(self) -> None:
+        with self._lock:
+            self.fails, self.until = 0, 0.0
+
+    def reset(self) -> None:
+        self.ok()
+
+
+breaker = Breaker()
+
+
 class AIProvider:
     name = 'base'
 
@@ -79,7 +114,20 @@ class AIProvider:
     def chat(self, messages: list[dict], tools: list[dict]) -> AIReply:
         raise NotImplementedError
 
+    probe = False  # la prueba del panel siempre intenta, aunque el cortacorriente esté abierto
+
     def _post(self, url: str, payload: dict) -> dict:
+        if not self.probe and breaker.is_open():
+            raise AIUnavailable(f'{self.name}: no respondió hace un rato; se reintenta en {breaker.seconds_left()} s')
+        try:
+            data = self._post_once(url, payload)
+        except AIUnavailable:
+            breaker.failed()
+            raise
+        breaker.ok()
+        return data
+
+    def _post_once(self, url: str, payload: dict) -> dict:
         try:
             with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
                 r = client.post(url, json=payload, headers=self.auth_headers())
@@ -174,6 +222,7 @@ def get_provider() -> AIProvider | None:
 def set_override(provider: AIProvider | None) -> None:
     global _override
     _override = provider
+    breaker.reset()
 
 
 def _hint(detail: str) -> str:
@@ -213,6 +262,7 @@ def diagnose() -> dict:
     if provider is None:
         return {**info, 'ok': False, 'detail': 'Sin configurar.',
                 'hint': 'Cargá AI_PROVIDER (ollama u openai), AI_BASE_URL y AI_MODEL en Render y redesplegá.'}
+    provider.probe = True
     probe = {'name': 'ping', 'description': 'Prueba de conexión.', 'parameters': {'type': 'object', 'properties': {}}}
     start = time.monotonic()
     try:
