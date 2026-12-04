@@ -65,17 +65,40 @@
     const alert = $('alert');
     alert.hidden = !pending.length;
     $('alert-text').textContent = pending.length === 1 ? '🔔 1 pedido nuevo' : '🔔 ' + pending.length + ' pedidos nuevos';
+    applyChecks();
+    applyStations();
+    numberTickets();
     updateTimers();
     document.title = (pending.length ? '(' + pending.length + ') ' : '') + 'Comandas — Trappi';
   }
 
-  // Cronometro de cada tarjeta: verde hasta la mitad del tiempo estimado, ambar hasta el limite, rojo despues
+  // Cronometro de cada tarjeta. En cocina se compara con la hora objetivo (la que eligio el local al aceptar):
+  // "faltan 6'", ambar en los ultimos 3 minutos, "+4' tarde" en rojo. Los listos dicen hace cuanto esperan.
+  const minsTxt = (m) => m + "'";
   function updateTimers() {
     const now = Date.now();
-    document.querySelectorAll('.k-card[data-created]').forEach(card => {
+    document.querySelectorAll('.k-card[data-created], .kd-t[data-created]').forEach(card => {
       const limit = Number(card.dataset.limit) || 30;
       const b = card.querySelector('.k-timer b');
       const small = card.querySelector('.k-timer small');
+      const due = card.querySelector('.k-due');
+      const elapsed = Math.max(0, Math.floor((now - Date.parse(card.dataset.created)) / 60000));
+      if (card.classList.contains('col-entregar')) {
+        if (b) b.textContent = elapsed;
+        if (due) due.textContent = card.dataset.listo ? 'listo hace ' + minsTxt(Math.max(0, Math.floor((now - Date.parse(card.dataset.listo)) / 60000))) : '';
+        card.classList.remove('t-warn', 't-late');
+        return;
+      }
+      const cooking = card.classList.contains('col-cocina') || card.classList.contains('kd-t');
+      if (cooking && !card.dataset.due && !card.classList.contains('later')) {
+        const target = card.dataset.ready ? Date.parse(card.dataset.ready) : Date.parse(card.dataset.created) + limit * 60000;
+        const left = Math.ceil((target - now) / 60000);
+        if (b) b.textContent = elapsed;
+        if (due) due.textContent = left >= 0 ? 'faltan ' + minsTxt(left) : '+' + minsTxt(-left) + ' tarde';
+        card.classList.toggle('t-warn', left >= 0 && left <= 3);
+        card.classList.toggle('t-late', left < 0);
+        return;
+      }
       if (card.dataset.due) {
         // programado: cuenta hacia la hora pedida. Azul con tiempo de sobra, ambar cuando hay que empezar, rojo si se paso
         const left = Math.ceil((Date.parse(card.dataset.due) - now) / 60000);
@@ -95,11 +118,75 @@
   }
   setInterval(updateTimers, 15000);
 
+  // ---- vista: mostrador (columnas) o cocina (comandas en fila, fondo claro) ----
+  let vista = store.get('vista', 'mostrador');
+  function setVista(v) {
+    vista = v; store.set('vista', v);
+    document.documentElement.classList.toggle('kds', v === 'cocina');
+    const vb = $('vista-btn'); if (vb) vb.textContent = v === 'cocina' ? '🧾 Vista mostrador' : '🍳 Vista cocina';
+    return refresh();
+  }
+
+  // ---- tilde por producto: lo que ya esta hecho se tacha (queda guardado en esta pantalla) ----
+  let checks = new Set(store.get('checks', []));
+  function applyChecks() {
+    const present = new Set();
+    document.querySelectorAll('li[data-chk]').forEach(li => { present.add(li.dataset.chk); li.classList.toggle('done', checks.has(li.dataset.chk)); });
+    if (present.size || !document.querySelector('.k-card, .kd-t')) {  // se olvidan los de pedidos que ya no estan
+      checks = new Set([...checks].filter(k => present.has(k))); store.set('checks', [...checks]);
+    }
+    renderPrep();
+  }
+  // "A preparar ahora": lo que falta tildar en cocina, sumado por producto (3× Doble cheddar)
+  function renderPrep() {
+    const box = $('k-prep'), list = $('k-prep-list'); if (!box || !list) return;
+    const sum = new Map();
+    document.querySelectorAll('.k-col-cocina li[data-chk]:not(.done)').forEach(li => {
+      const k = li.dataset.name; sum.set(k, (sum.get(k) || 0) + (Number(li.dataset.qty) || 1));
+    });
+    const rows = [...sum.entries()].sort((a, b) => b[1] - a[1]);
+    box.hidden = !rows.length;
+    list.replaceChildren(...rows.map(([name, n]) => { const s = document.createElement('span'); s.className = 'k-prep-i'; const q = document.createElement('b'); q.textContent = n + '×'; s.append(q, ' ' + name); return s; }));
+  }
+
+  // ---- estaciones (vista cocina): cada pantalla muestra solo las secciones del menu que prepara ----
+  let stations = new Set(store.get('stations', []));
+  function applyStations() {
+    const known = new Set([...document.querySelectorAll('[data-station]')].map(b => b.dataset.station));
+    stations = new Set([...stations].filter(s => known.has(s)));
+    document.querySelectorAll('[data-station]').forEach(b => {
+      const on = b.dataset.station ? stations.has(b.dataset.station) : !stations.size;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.kd-t').forEach(t => {
+      let shown = 0;
+      t.querySelectorAll('li[data-chk]').forEach(li => { const off = !!stations.size && !!li.dataset.st && !stations.has(li.dataset.st); li.classList.toggle('off', off); shown += !off; });
+      t.hidden = !!stations.size && !shown;
+    });
+  }
+  function numberTickets() {
+    let n = 0;
+    document.querySelectorAll('.kd-t').forEach(t => { const el = t.querySelector('.kd-n'); if (el) el.textContent = t.hidden ? '' : (++n <= 9 ? n : ''); t.dataset.n = t.hidden ? '' : n; });
+  }
+
+  // ---- "volver a abrir el ultimo": deshace el ultimo "Listo" de la vista cocina ----
+  let last = store.get('last', null);
+  function showRecall() { const r = $('kd-recall'); if (r) { r.hidden = !last; if (last) r.textContent = '↩ Volver a abrir ' + last.label; } }
+  function recall() {
+    if (!last) return;
+    const fd = new FormData(); fd.set('status', last.back); fd.set('back', '/admin/comandas'); fd.set('csrf_token', csrf());
+    fetch(last.url, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch', 'X-CSRF-Token': csrf() } })
+      .then(r => r.json().catch(() => ({ ok: false })))
+      .then(d => { if (!d.ok) toast(d.error || 'No se pudo volver a abrir.'); else toast('↩ ' + last.label + ' volvió a la cocina'); last = null; store.set('last', null); return refresh(); })
+      .catch(() => toast('Sin conexión. Probá de nuevo.'));
+  }
+
   function refresh() {
-    return fetch('/admin/comandas/board', { credentials: 'same-origin', cache: 'no-store' }).then(r => {
+    return fetch('/admin/comandas/board' + (vista === 'cocina' ? '?vista=cocina' : ''), { credentials: 'same-origin', cache: 'no-store' }).then(r => {
       if (r.status === 401) { location.reload(); return null; } // sesion vencida: vuelve al login y luego a esta pantalla
       return r.ok ? r.text() : null;
-    }).then(html => { if (html !== null && html !== undefined) { $('board').innerHTML = html; readBoard(); markChats(); } }).catch(() => {});
+    }).then(html => { if (html !== null && html !== undefined) { $('board').innerHTML = html; readBoard(); markChats(); showRecall(); } })
+      .catch(() => {}).finally(() => document.documentElement.classList.remove('loading'));
   }
 
   function setOnline(ok) {
@@ -151,11 +238,36 @@
       .then(d => {
         if (!d.ok) toast(d.error || 'No se pudo actualizar el pedido.');
         else if (form.dataset.status === 'CONFIRMADO' && opts.print) printTicket(form.dataset.order);
+        if (d.ok && form.classList.contains('js-bump') && /^listo$/i.test(form.dataset.status)) {
+          last = { url: form.action, back: form.dataset.back, label: form.dataset.label }; store.set('last', last);
+        }
         return refresh();
       })
       .catch(() => { toast('Sin conexión. Probá de nuevo.'); btn.disabled = false; });
   });
   document.addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-chk]');
+    if (li && !e.target.closest('a, button, form')) {
+      checks.has(li.dataset.chk) ? checks.delete(li.dataset.chk) : checks.add(li.dataset.chk);
+      store.set('checks', [...checks]); li.classList.toggle('done', checks.has(li.dataset.chk)); renderPrep();
+    }
+    const st = e.target.closest('[data-station]');
+    if (st) {
+      if (!st.dataset.station) stations.clear(); else stations.has(st.dataset.station) ? stations.delete(st.dataset.station) : stations.add(st.dataset.station);
+      store.set('stations', [...stations]); applyStations(); numberTickets();
+    }
+    const vb = e.target.closest('[data-vista]'); if (vb) setVista(vb.dataset.vista);
+    if (e.target.closest('#vista-btn')) setVista(vista === 'cocina' ? 'mostrador' : 'cocina');
+    if (e.target.closest('#kd-recall')) recall();
+    const zb = e.target.closest('[data-zoom]');
+    if (zb) {
+      const z = Math.min(1.6, Math.max(0.8, Math.round((store.get('zoom', 1) + Number(zb.dataset.zoom) * 0.1) * 10) / 10));
+      store.set('zoom', z); document.documentElement.style.setProperty('--zoom', z);
+    }
+    if (e.target.closest('#full-btn')) {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => toast('Este navegador no deja usar pantalla completa.'));
+    }
     const p = e.target.closest('[data-print]'); if (p) printTicket(p.dataset.print);
     const c = e.target.closest('[data-chat]'); if (c) openChat(c.dataset.chat, c.dataset.courier);
     if (e.target.closest('[data-chat-close]')) closeChat();
@@ -330,6 +442,17 @@
   }
   $('start-btn').addEventListener('click', () => { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); loadBell(); start(); });
   readBoard();
+  if (vista === 'cocina') setVista('cocina'); else { const vb = $('vista-btn'); if (vb) vb.textContent = '🍳 Vista cocina'; }
+
+  // Vista cocina con teclado (o un teclado numerico al lado de la pantalla): 1-9 marca esa comanda, 0 deshace la ultima
+  document.addEventListener('keydown', (e) => {
+    if (vista !== 'cocina' || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select, dialog')) return;
+    if (e.key === '0') { e.preventDefault(); recall(); return; }
+    if (!/^[1-9]$/.test(e.key)) return;
+    const t = document.querySelector('.kd-t[data-n="' + e.key + '"]');
+    const btn = t && t.querySelector('.kd-bump');
+    if (btn && !btn.disabled) { e.preventDefault(); t.classList.add('bumped'); btn.click(); }
+  });
   // Si el navegador ya permite sonido sin clic (comun en la app instalada), arranca solo
   try {
     audio = new (window.AudioContext || window.webkitAudioContext)();

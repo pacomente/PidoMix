@@ -198,3 +198,99 @@ main{flex:1;min-height:0;padding:16px 20px 20px}
 .k-line-note{display:block;color:#9A4D00;font-weight:700}
 .k-table{border-left-color:#6C2BD9}
 .k-call{background:#FFF7E6;border-radius:10px;padding:6px 10px;font-weight:800;color:#92400E;list-style:none}
+
+/* ================= comandera 2: productos primero, hora objetivo, tildes ================= */
+main{zoom:var(--zoom,1)}
+html.loading main{visibility:hidden}
+.c-zoom{display:inline-flex;gap:4px}.c-zoom .c-btn{min-width:40px;padding:6px 8px}
+.k-body > .k-items:first-child{margin:0;padding:0;border-top:0}
+.k-items li{font-size:19px;cursor:pointer;border-radius:10px;transition:opacity .15s}
+.k-items li b{font-weight:700}
+.k-items li.done{opacity:.4}.k-items li.done b{text-decoration:line-through}
+.k-items li.done .k-qty{background:var(--ok)}
+.k-items li.done .k-qty:after{content:'✓';position:absolute}.k-items li .k-qty{position:relative}
+.k-items li.done .k-qty{color:transparent}.k-items li.done .k-qty:after{color:#fff}
+.k-body > .k-items:first-child + .k-who{margin-top:6px;padding-top:8px;border-top:1px dashed var(--card-line);font-size:15px;color:var(--ink-muted)}
+.k-who{font-size:15px}
+.k-origin{font-size:12px;font-weight:800;padding:3px 8px;border-radius:99px;background:#F1EFF6;color:var(--ink-muted);white-space:nowrap}
+.k-origin.o-whatsapp{background:#DCF8E7;color:#0B6B45}.k-origin.o-caja{background:#FFF4E5;color:#9A4D00}.k-origin.o-app{background:var(--brand-soft);color:#5B21B6}
+.k-timer{flex-wrap:wrap;justify-content:flex-end;max-width:120px}
+.k-due{flex-basis:100%;text-align:right;font-style:normal;font-size:12px;font-weight:800;white-space:nowrap}
+.k-due:empty{display:none}
+.k-note.allergy{background:var(--late);color:#fff;font-size:16px}
+/* A preparar ahora */
+.k-prep{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin:0 0 14px;padding:10px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
+.k-prep > b{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--new)}
+.k-prep-list{display:flex;flex-wrap:wrap;gap:8px}
+.k-prep-i{padding:6px 12px;border-radius:99px;background:var(--surface-2);font-weight:600;font-size:16px}.k-prep-i b{color:var(--new);margin-right:2px}
+main:has(.k-prep:not([hidden])) .k-board{height:calc(100% - 62px)}
+/* "En camino": tira compacta al pie de Listos */
+.k-onway{border-top:1px solid var(--line);padding:10px 14px 12px;display:grid;gap:6px;max-height:40%;overflow-y:auto}
+.k-onway-t{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--info)}
+.k-onway-row{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;border-radius:12px;background:var(--surface-2);font-size:14px;min-width:0}
+.k-onway-row > b{font-size:16px}.k-onway-row > span{font-weight:700;white-space:nowrap}
+.k-onway-row small{flex:1;min-width:0;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k-onway-row em{font-style:normal;font-weight:800;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.k-onway-row .k-btn.icon{flex:0 0 38px;min-height:38px;font-size:16px}
+.k-onway .k-card{margin-top:4px}
+
+/* ================= vista cocina: comandas de papel en fila, fondo claro ================= */
+html.kds{--bg:#E9E5DC;--surface:#FFFFFF;--surface-2:#F3F0EA;--line:rgba(30,20,50,.12);--text:#1C1630;--text-muted:#6B6480}
+html.kds .c-brand i{color:var(--brand)}
+html.kds .c-chip:hover{background:rgba(0,0,0,.05)}
+html.kds .c-live{color:#0E8F57}
+.kd{display:flex;flex-direction:column;gap:12px;height:100%;min-height:0}
+.kd-bar{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+.kd-stats{display:flex;gap:8px;flex-wrap:wrap}
+.kd-stats span{display:inline-flex;align-items:baseline;gap:6px;padding:7px 14px;border-radius:12px;background:#fff;border:1px solid var(--line);font-weight:600;color:var(--text-muted)}
+.kd-stats b{font-size:22px;color:var(--text);font-variant-numeric:tabular-nums}
+.kd-stats .bad{background:var(--late);border-color:var(--late);color:#fff}.kd-stats .bad b{color:#fff}
+.kd-stats .soft{background:var(--info-soft);color:var(--info)}.kd-stats .soft b{color:var(--info)}
+.kd-new{border:0;border-radius:12px;padding:10px 16px;background:var(--new);color:#2A1D00;font:inherit;font-weight:800;cursor:pointer;animation:flash-new 1.4s ease-in-out infinite}
+@keyframes flash-new{50%{box-shadow:0 0 0 6px rgba(245,180,0,.35)}}
+.kd-stations{display:flex;gap:4px;padding:3px;border-radius:12px;background:#fff;border:1px solid var(--line);flex-wrap:wrap}
+.kd-chip{border:0;border-radius:9px;padding:7px 12px;background:transparent;font:inherit;font-weight:700;font-size:14px;color:var(--text);cursor:pointer}
+.kd-chip.on{background:var(--ink);color:#fff}
+.kd-recall{margin-left:auto;border:1.5px solid var(--text);border-radius:12px;padding:8px 14px;background:transparent;font:inherit;font-weight:700;cursor:pointer;color:var(--text)}
+.kd-row{flex:1;min-height:0;display:flex;gap:14px;overflow-x:auto;overflow-y:hidden;align-items:flex-start;padding-bottom:8px;scroll-snap-type:x proximity;scrollbar-width:thin}
+.kd-t{flex:0 0 290px;max-height:100%;display:flex;flex-direction:column;background:#FFFDF7;color:var(--ink);border-radius:6px 6px 14px 14px;box-shadow:0 2px 0 rgba(0,0,0,.05),0 10px 24px -14px rgba(40,20,60,.45);scroll-snap-align:start;overflow:hidden;
+  background-image:repeating-linear-gradient(transparent 0 33px,rgba(30,20,50,.045) 33px 34px)}
+.kd-t.later{opacity:.75}
+.kd-h{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--info);color:#fff}
+.kd-t.st-preparando .kd-h,.kd-t.st-cocina .kd-h{background:#E59A00}
+.kd-t.t-warn .kd-h{background:#D97706}
+.kd-t.t-late .kd-h{background:var(--late);animation:latepulse 1.6s ease-in-out infinite}
+.kd-t.later .kd-h{background:#7C8799}
+.kd-n{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:8px;background:rgba(0,0,0,.22);font-weight:900;font-size:17px}
+.kd-n:empty{display:none}
+.kd-id{flex:1;min-width:0;font-size:24px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kd-sub{display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center;padding:7px 12px;background:rgba(30,20,50,.05);border-bottom:1px solid rgba(30,20,50,.08);font-size:13.5px;font-weight:700;color:var(--ink-muted)}
+.kd-sub b{color:var(--ink);margin-left:auto}
+.kd-h .k-timer{background:rgba(0,0,0,.22);color:#fff;margin:0}
+.kd-h .k-timer b{font-size:28px}
+.kd-t.t-late .k-timer{animation:none;background:rgba(0,0,0,.25)}
+.kd-later{padding:8px 12px;background:var(--info-soft);color:var(--info);font-weight:700;font-size:14px}
+.kd-allergy{padding:8px 12px;background:var(--late);color:#fff;font-weight:900;font-size:15px;letter-spacing:.02em}
+.kd-items{flex:1;min-height:0;overflow-y:auto;margin:0;padding:12px 12px 6px;border-top:0}
+.kd-items li{font-size:20px}
+.kd-items li.off{display:none}
+.kd-t > .k-note{margin:0 12px 8px}
+.kd-f{display:flex;gap:8px;padding:10px 12px 12px;border-top:2px dashed rgba(30,20,50,.12)}
+.kd-f form{flex:1;margin:0;display:flex}
+.kd-bump{flex:1;min-height:56px;border:0;border-radius:12px;background:var(--ok);color:#fff;font:inherit;font-size:20px;font-weight:900;cursor:pointer}
+.kd-bump.start{background:var(--ink)}
+.kd-bump:disabled{opacity:.5;cursor:wait}
+.kd-print{flex:0 0 56px;border:1px solid var(--card-line);border-radius:12px;background:#fff;font-size:20px;cursor:pointer}
+.kd-t.bumped{animation:bump .35s ease-out forwards}
+@keyframes bump{to{transform:translateY(-14px);opacity:.25}}
+.kd-empty{flex:1;align-self:stretch;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--text-muted);text-align:center}
+.kd-empty span{font-size:40px}.kd-empty b{color:var(--text);font-size:18px}
+.kd-keys{margin:0;font-size:12.5px;color:var(--text-muted)}
+.kd-keys kbd{display:inline-block;min-width:20px;padding:1px 5px;border-radius:5px;border:1px solid var(--line);background:#fff;font:inherit;font-weight:700;text-align:center}
+@media (max-width:900px){
+  .kd-row{flex-direction:column;overflow:visible;align-items:stretch}
+  .kd-t{flex:none;max-height:none}
+  .kd-keys{display:none}
+  .k-board{height:auto!important}
+}
+@media (max-width:600px){ .c-zoom,#full-btn{display:none} }

@@ -922,3 +922,48 @@ def test_cargar_el_menu_desde_una_planilla(env):
     assert "Guardar como" in bad.text
     # otro local no puede cargar en este (el dueño solo ve el suyo; ?store= se ignora)
     assert o.post("/admin/menu/importar/confirmar?store=999", data={"raw": "!!"}).status_code == 200
+
+
+def test_comandera_hora_objetivo_estaciones_y_vista_cocina(env):
+    from app.db import SessionLocal
+    from app.models import Order, Product, StoreSection
+    pid = products()["Coca Cola"]
+    r = env.post("/api/v1/orders", json={"items": [{"product_id": pid, "quantity": 2}], "delivery_method": "retiro", "first_name": "Ana",
+                                         "phone": "2914000001", "notes": "Soy celíaca, sin TACC por favor"}).json()
+    with SessionLocal() as db:
+        p = db.get(Product, pid)
+        if not p.section_id:
+            sec = StoreSection(store_id=p.store_id, name="Bebidas", display_order=0); db.add(sec); db.flush(); p.section_id = sec.id
+        station = db.get(StoreSection, p.section_id).name
+        db.commit()
+    c = owner()
+    assert c.post(f"/admin/orders/{r['id']}/status", data={"status": "CONFIRMADO", "ready_minutes": "25"}, headers={"X-Requested-With": "fetch"}).json()["ok"]
+    board = c.get("/admin/comandas/board").text
+    at = board.index(f"k-num\">#{r['id']}<")
+    card = board[max(0, at - 700):at + 2500]
+    assert "data-ready=" in card and 'class="k-due"' in card  # el cronometro compara con la hora que eligio el local
+    assert f'data-chk="o{r["id"]}-0"' in card and f'data-st="{station}"' in card  # tilde por producto y su estacion
+    assert "k-note allergy" in card and 'id="k-prep"' in board
+    assert "k-origin" in card  # por donde entro
+    kds = c.get("/admin/comandas/board?vista=cocina").text
+    assert 'class="kd-row"' in kds and f'data-key="o{r["id"]}"' in kds and "Alergia o dieta" in kds
+    assert f'data-station="{station}"' in kds and "▶ Empezar" in kds and 'data-pending=' in kds
+    # Empezar y Listo desde la vista cocina; "volver a abrir" lo devuelve a preparacion
+    for st in ("PREPARANDO", "LISTO"):
+        assert c.post(f"/admin/orders/{r['id']}/status", data={"status": st}, headers={"X-Requested-With": "fetch"}).json()["ok"]
+    assert f'data-key="o{r["id"]}"' not in c.get("/admin/comandas/board?vista=cocina").text
+    listos = c.get("/admin/comandas/board").text
+    assert "data-listo=" in listos  # "listo hace X'"
+    assert c.post(f"/admin/orders/{r['id']}/status", data={"status": "PREPARANDO"}, headers={"X-Requested-With": "fetch"}).json()["ok"]
+    assert f'data-key="o{r["id"]}"' in c.get("/admin/comandas/board?vista=cocina").text
+    with SessionLocal() as db:
+        assert db.get(Order, r["id"]).status.value == "PREPARANDO"
+
+
+def test_comandera_alergias_y_origen():
+    from types import SimpleNamespace
+    from app.routers.comandas import has_allergy, origin_badge
+    assert has_allergy("Es celíaco") and has_allergy(None, "sin TACC") and not has_allergy("sin cebolla", None)
+    assert origin_badge(SimpleNamespace(table_name=None, origin="whatsapp"))[1] == "WhatsApp"
+    assert origin_badge(SimpleNamespace(table_name="Mesa 4", origin="web"))[1] == "Mesa"
+    assert origin_badge(SimpleNamespace(table_name=None, origin=None))[1] == "Web"
