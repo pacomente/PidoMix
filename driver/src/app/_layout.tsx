@@ -25,6 +25,7 @@ function Screens() {
             <Stack.Screen name="primeros-pasos" options={{ ...header, title: 'Primeros pasos' }} />
             <Stack.Screen name="bienvenida" options={{ animation: 'fade' }} />
             <Stack.Screen name="practica" options={{ animation: 'slide_from_bottom' }} />
+            <Stack.Screen name="chat" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="menu" options={{ presentation: 'transparentModal', animation: 'fade' }} />
           </Stack>
         </SessionProvider>

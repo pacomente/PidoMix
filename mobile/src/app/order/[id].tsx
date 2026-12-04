@@ -97,7 +97,7 @@ export default function OrderScreen() {
           {!!o.proof_photo && <Image source={{ uri: API_URL + o.proof_photo }} style={{ width: '100%', height: 200, borderRadius: radius.sm, marginTop: 8 }} resizeMode="cover" accessibilityLabel="Foto de prueba del repartidor" />}
         </View>
       )}
-      {cancelled && <View style={[st.card, { backgroundColor: colors.badSoft, borderColor: colors.badSoft }]}><Text style={{ color: colors.bad, fontWeight: '700' }}>{o.delivery_issue ? 'Cancelamos este pedido porque no se pudo entregar.' : 'El local canceló este pedido. Si tenés dudas, escribile por WhatsApp.'}</Text></View>}
+      {cancelled && <View style={[st.card, { backgroundColor: colors.badSoft, borderColor: colors.badSoft }]}><Text style={{ color: colors.bad, fontWeight: '700' }}>{o.delivery_issue ? 'Cancelamos este pedido porque no se pudo entregar.' : 'El local canceló este pedido.'}</Text></View>}
       {!!o.weight && <WeightCard o={o} token={saved.token} onDone={res.refresh} />}
       {!!o.pay_path && (
         <View style={[st.card, { borderColor: '#009EE3', borderWidth: 2 }]}>
@@ -136,11 +136,6 @@ export default function OrderScreen() {
         {o.discount - (o.promo_discount ?? 0) > 0 && <View style={ui.row}><Text style={{ color: colors.good }}>Descuento</Text><Text style={{ color: colors.good }}>-{money(o.discount - (o.promo_discount ?? 0))}</Text></View>}
         <View style={[ui.row, { marginTop: 4 }]}><Text style={st.total}>Total</Text><Text style={st.total}>{money(o.total)}</Text></View>
       </View>
-      {!o.whatsapp_url && !!o.store.whatsapp && (
-        <Pressable onPress={() => Linking.openURL(`https://wa.me/${o.store.whatsapp!.replace(/\D/g, '')}?text=${encodeURIComponent(`Hola! Consulta por mi pedido #${o.id}`)}`)} style={st.wa}>
-          <Ionicons name="logo-whatsapp" size={18} color={colors.good} /><Text style={{ color: colors.good, fontWeight: '700' }}>Escribirle al local</Text>
-        </Pressable>
-      )}
     </>
   );
 
@@ -751,7 +746,6 @@ const st = StyleSheet.create({
   dotNow: { backgroundColor: '#fff', borderWidth: 6 },
   bar: { width: 2, flex: 1, backgroundColor: colors.line, marginVertical: 2 },
   stepLabel: { fontSize: 15.5, fontWeight: '800', color: colors.ink },
-  wa: { marginTop: 14, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', padding: 12 },
   reply: { marginTop: 8, padding: 10, borderRadius: radius.sm, backgroundColor: colors.brandSoft, gap: 2 },
   input: { backgroundColor: colors.bg, borderRadius: radius.sm, padding: 12, minHeight: 80, textAlignVertical: 'top', fontSize: 15, color: colors.ink, marginBottom: 10 },
   total: { fontSize: 18, fontWeight: '800', color: colors.ink },

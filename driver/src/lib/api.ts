@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 
-import type { CashBox, History, RouteInfo, State, StyleCatalog } from './types';
+import type { CashBox, Chat, ChatMessage, History, RouteInfo, State, StyleCatalog } from './types';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL || (Constants.expoConfig?.extra?.apiUrl as string | undefined) || 'http://localhost:8000').replace(/\/$/, '');
 
@@ -15,6 +15,10 @@ export const onMaintenance = (fn: () => void) => { maintenanceListeners.add(fn);
 
 let token: string | null = null;
 export const setToken = (t: string | null) => { token = t; };
+/** foto del chat: la ruta pide el token del repartidor */
+export const authImage = (path: string) => ({ uri: API_URL + path, headers: token ? { Authorization: 'Bearer ' + token } : undefined });
+// le avisa al servidor que esta app lee el chat del pedido (con las versiones viejas el chat no se ofrece)
+const CHAT_HEADER = { 'X-Trappi-Chat': '1' };
 
 // Render (plan gratis) duerme el servidor: mientras despierta responde 502/503/504. Las consultas se reintentan.
 const WAKING = new Set([502, 503, 504]);
@@ -27,7 +31,7 @@ async function request<T>(path: string, init: RequestInit = {}, retry = !init.me
     try {
       res = await fetch(API_URL + '/api/courier/v1' + path, {
         ...init,
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(init.headers || {}) },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...CHAT_HEADER, ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(init.headers || {}) },
       });
     } catch {
       if (retry && attempt < RETRIES.length) { await wait(RETRIES[attempt]); continue; }
@@ -49,6 +53,26 @@ async function request<T>(path: string, init: RequestInit = {}, retry = !init.me
 }
 
 const post = <T>(path: string, body: object = {}, retry = false) => request<T>(path, { method: 'POST', body: JSON.stringify(body) }, retry);
+
+/** sube una foto (multipart): uri de la cámara del celular */
+async function upload<T>(path: string, uri: string, fields: Record<string, string> = {}): Promise<T> {
+  const form = new FormData();
+  Object.entries(fields).forEach(([k, v]) => form.append(k, v));
+  if (uri.startsWith('blob:') || uri.startsWith('data:')) {  // web (solo para probar la interfaz)
+    form.append('photo', await (await fetch(uri)).blob(), 'foto.jpg');
+  } else {
+    form.append('photo', { uri, name: 'foto.jpg', type: 'image/jpeg' } as unknown as Blob);
+  }
+  let res: Response;
+  try {
+    res = await fetch(API_URL + '/api/courier/v1' + path, { method: 'POST', body: form, headers: { Accept: 'application/json', ...CHAT_HEADER, ...(token ? { Authorization: 'Bearer ' + token } : {}) } });
+  } catch {
+    throw new ApiError('Sin conexión. Revisá tus datos móviles y probá de nuevo.', 0);
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data) throw new ApiError(data?.error || `Error del servidor (${res.status}).`, res.status);
+  return data as T;
+}
 
 export type DriverConfig = {
   app: { enabled: boolean; message: string; min_version: string; download_url: string };
@@ -74,6 +98,10 @@ export const api = {
   arrived: (orderId: number, p: { lat?: number; lng?: number }) => post<State>(`/trip/${orderId}/arrived`, p),
   release: (orderId: number) => post<State>(`/trip/${orderId}/release`),
   fail: (orderId: number, reason: string, note = '') => post<State>(`/trip/${orderId}/fail`, { reason, note }),
+  // chat del pedido: con el cliente y con el local, sin pasarse los teléfonos
+  chat: (orderId: number, thread: string, after = 0) => request<Chat>(`/trip/${orderId}/chat?thread=${thread}&after=${after}`, {}, false),
+  chatSend: (orderId: number, thread: string, text: string) => post<{ ok: true; message: ChatMessage }>(`/trip/${orderId}/chat`, { thread, text }),
+  chatPhoto: (orderId: number, thread: string, uri: string) => upload<{ ok: true; message: ChatMessage }>(`/trip/${orderId}/chat/photo`, uri, { thread }),
   // viajes (conductores de empresas): el precio y la espera los calcula el servidor
   rideAccept: (offerId: number) => post<State>(`/rides/offers/${offerId}/accept`),
   rideReject: (offerId: number) => post<State>(`/rides/offers/${offerId}/reject`),

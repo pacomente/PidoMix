@@ -12,6 +12,7 @@ import { TripSheet } from '@/components/trip-sheet';
 import { Button, RoundButton, SlideButton } from '@/components/ui';
 import { money } from '@/lib/format';
 import { fmtMeters, stepIcon, useGuidance } from '@/lib/guidance';
+import { onChatNotificationTap } from '@/lib/push';
 import { radius, themed } from '@/lib/theme';
 import { useColors, usePrefs } from '@/state/prefs';
 import { useSession } from '@/state/session';
@@ -39,6 +40,8 @@ export default function Home() {
   const c = useColors(), st = useSt(c);
   const { goal, welcomeSeen, loaded: prefsLoaded } = usePrefs();
   const { ready, loggedIn, state, position, error, offline, busy, goOnline, goOffline, act, deliver, pickup, arrived, fail, rideAct, rideStart, lastDelivery, clearDelivery, reload, logout, pending } = useSession();
+  // tocar el aviso de un mensaje del cliente o del local abre el chat de ese pedido
+  useEffect(() => onChatNotificationTap(id => router.push({ pathname: '/chat', params: { order: String(id) } })), []);
   const [sheetH, setSheetH] = useState(220);
   const [goingTo, setGoingTo] = useState<string | null>(null);  // la zona a la que eligió ir
   const [overviewFor, setOverviewFor] = useState<string | null>(null);  // eligió ver todo el recorrido (en vez de seguirlo) para este destino

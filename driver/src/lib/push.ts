@@ -24,7 +24,11 @@ function ensureChannel() {
         lightColor: '#06C167',
         lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         bypassDnd: true,
-      }).then(() => Promise.all(OLD_CHANNELS.map(id => Notifications.deleteNotificationChannelAsync(id).catch(() => {})))).then(() => undefined)
+      })
+        .then(() => Notifications.setNotificationChannelAsync('mensajes', {  // chat con el cliente y el local
+          name: 'Mensajes del pedido', importance: Notifications.AndroidImportance.HIGH, vibrationPattern: [0, 200, 120, 200], lightColor: '#06C167',
+        }))
+        .then(() => Promise.all(OLD_CHANNELS.map(id => Notifications.deleteNotificationChannelAsync(id).catch(() => {})))).then(() => undefined)
     : Promise.resolve();
   return channelReady;
 }
@@ -51,3 +55,15 @@ export async function alertOffer() {
 }
 
 export const stopAlert = stopOfferAlarm;
+
+/** Tocar el aviso de un mensaje del chat abre ese chat. */
+export function onChatNotificationTap(open: (orderId: number) => void) {
+  const sub = Notifications.addNotificationResponseReceivedListener(r => {
+    const data = r.notification.request.content.data as Record<string, unknown> | undefined;
+    let body: unknown = data?.body ?? data;
+    if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }
+    const b = body as { kind?: string; order_id?: number } | null;
+    if (b?.kind === 'chat' && b.order_id) open(Number(b.order_id));
+  });
+  return () => sub.remove();
+}

@@ -3,7 +3,7 @@
     "name": "Trappi Repartidor",
     "slug": "trappi-repartidor",
     "scheme": "trappirepartidor",
-    "version": "1.9.2",
+    "version": "1.10.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -34,7 +34,8 @@
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
         "VIBRATE",
-        "WAKE_LOCK"
+        "WAKE_LOCK",
+        "CAMERA"
       ]
     },
     "web": {
@@ -61,7 +62,15 @@
         }
       ],
       "@sentry/react-native/expo",
-      "@maplibre/maplibre-react-native"
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Trappi Repartidor usa la cámara para mandar fotos en el chat del pedido (por ejemplo, de la puerta o del pedido).",
+          "photosPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false
