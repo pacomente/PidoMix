@@ -135,6 +135,20 @@ class Caja extends ChangeNotifier {
   }
 
   List<AppliedPromo> get appliedPromos => promosFor(cart);
+
+  /// Nombre de la promo que está corriendo ahora para este producto (para la etiqueta del botón), o null.
+  String? promoNow(Map<String, dynamic> product) {
+    final promos = ((local.catalog['promos'] as List?) ?? []).cast<Map>().map((m) => m.cast<String, dynamic>());
+    final now = DateTime.now();
+    List<int> ids(Object? v) => ((v as List?) ?? []).map((x) => (x as num).toInt()).toList();
+    for (final p in promos) {
+      if (!promoOn(p, now)) continue;
+      if (ids(p['product_ids']).contains(product['id']) || (product['section_id'] != null && ids(p['section_ids']).contains(product['section_id']))) {
+        return (p['name'] ?? 'Promo').toString();
+      }
+    }
+    return null;
+  }
   double get promoDiscount => appliedPromos.fold(0.0, (a, p) => a + p.amount);
 
   /// Total del ticket antes de los Puntos Trappi (con las promos y el descuento manual).

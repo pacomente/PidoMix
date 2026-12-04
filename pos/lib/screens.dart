@@ -496,7 +496,22 @@ class _TopBar extends StatelessWidget {
         ],
         if (!simple && s != null) ...[
           const SizedBox(width: 8),
-          _Pill(icon: Icons.point_of_sale, text: 'Caja: ${money((s['total'] as num?) ?? 0)} · ${s['sales']} ventas', ok: true),
+          // lo que debería haber en el cajón (fondo + efectivo + ingresos - retiros) y lo vendido en el turno;
+          // en pantallas angostas se achica en vez de cortarse
+          Flexible(
+            flex: 4,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (s['expected_cash'] != null) ...[
+                  _Pill(icon: Icons.payments_outlined, text: 'En el cajón ${money((s['expected_cash'] as num?) ?? 0)}', ok: true),
+                  const SizedBox(width: 8),
+                ],
+                _Pill(icon: Icons.receipt_long_outlined, text: '${s['sales']} ventas · ${money((s['total'] as num?) ?? 0)}${_since(s['opened_at'])}', ok: true),
+              ]),
+            ),
+          ),
         ],
         if (caja.cashier != null) ...[
           const SizedBox(width: 14),
@@ -517,6 +532,12 @@ class _TopBar extends StatelessWidget {
   }
 }
 
+/// " · desde 18:02" (cuándo se abrió el turno, en la hora de la compu).
+String _since(Object? iso) {
+  final t = DateTime.tryParse(iso?.toString() ?? '')?.toLocal();
+  return t == null ? '' : ' · desde ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+}
+
 class _Pill extends StatelessWidget {
   const _Pill({required this.icon, required this.text, required this.ok});
   final IconData icon;
@@ -535,6 +556,100 @@ class _Pill extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------- vender
+
+/// Colores suaves para los productos sin foto (uno por sección, siempre el mismo).
+const _tints = [Color(0xFFFFE3C2), Color(0xFFFFD9C9), Color(0xFFFFE9B8), Color(0xFFD7F0FF), Color(0xFFEDE4FF), Color(0xFFE3F7E9), Color(0xFFFFF0F5), Color(0xFFE6F0FF)];
+
+/// Un dibujito según el nombre, para encontrar el producto de un vistazo cuando no tiene foto.
+String productEmoji(String name) {
+  final n = name.toLowerCase();
+  const pairs = [
+    ('combo', '🎁'), ('hambur', '🍔'), ('burger', '🍔'), ('papa', '🍟'), ('pizza', '🍕'), ('empanada', '🥟'), ('lomo', '🥪'), ('sandw', '🥪'),
+    ('milanesa', '🥩'), ('carne', '🥩'), ('pollo', '🍗'), ('chicken', '🍗'), ('sushi', '🍣'), ('roll', '🍣'), ('ensalada', '🥗'), ('veggie', '🥗'),
+    ('pasta', '🍝'), ('ravio', '🍝'), ('taco', '🌮'), ('pancho', '🌭'), ('cerveza', '🍺'), ('pinta', '🍺'), ('vino', '🍷'), ('agua', '💧'),
+    ('coca', '🥤'), ('gaseosa', '🥤'), ('sprite', '🥤'), ('fanta', '🥤'), ('jugo', '🧃'), ('limonada', '🍋'), ('café', '☕'), ('cafe', '☕'),
+    ('té', '🍵'), ('helado', '🍦'), ('torta', '🍰'), ('postre', '🍰'), ('flan', '🍮'), ('alfajor', '🍪'), ('medialuna', '🥐'), ('factura', '🥐'),
+    ('aros', '🧅'), ('nugget', '🍗'), ('bebida', '🥤'),
+  ];
+  for (final (k, e) in pairs) {
+    if (n.contains(k)) return e;
+  }
+  return '';
+}
+
+/// Botón de un producto en la grilla: foto (o dibujito y color de su sección), nombre, precio y etiquetas.
+class ProductTile extends StatelessWidget {
+  const ProductTile({super.key, required this.product, this.shortcut, this.favorite = false, this.noStock = false, this.hasOptions = false, this.promo});
+  final Map<String, dynamic> product;
+  final int? shortcut;
+  final bool favorite, noStock, hasOptions;
+  final String? promo;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = product['name'].toString();
+    final image = (product['image'] ?? '').toString();
+    final tint = _tints[((product['section_id'] as int?) ?? name.codeUnitAt(0)) % _tints.length];
+    final emoji = productEmoji(name);
+    final fallback = Container(
+      color: noStock ? const Color(0xFFF0EEF3) : tint,
+      alignment: Alignment.center,
+      child: emoji.isNotEmpty
+          ? Text(emoji, style: const TextStyle(fontSize: 34))
+          : Text(name.isEmpty ? '?' : name[0].toUpperCase(), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: ink.withValues(alpha: .35))),
+    );
+    return Opacity(
+      opacity: noStock ? .5 : 1,
+      child: Container(
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: line)),
+        clipBehavior: Clip.antiAlias,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(
+            height: 66,
+            child: Stack(fit: StackFit.expand, children: [
+              image.startsWith('http')
+                  ? Image.network(image, fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback, gaplessPlayback: true)  // sin internet: el dibujito
+                  : fallback,
+              Positioned(
+                left: 6,
+                top: 6,
+                child: Row(children: [
+                  if (shortcut != null) Kbd('$shortcut'),
+                  if (favorite) const Padding(padding: EdgeInsets.only(left: 4), child: Text('⭐', style: TextStyle(fontSize: 12))),
+                ]),
+              ),
+              if (noStock || promo != null)
+                Positioned(
+                  right: 6,
+                  top: 6,
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 110),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(color: noStock ? const Color(0xFFFBE9E6) : const Color(0xFFFDF2D8), borderRadius: BorderRadius.circular(20)),
+                    child: Text(noStock ? 'Agotado' : '🏷 $promo',
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: noStock ? red : orange)),
+                  ),
+                ),
+              if (hasOptions && !noStock)
+                const Positioned(right: 6, bottom: 4, child: Icon(Icons.tune, size: 15, color: muted)),
+            ]),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, height: 1.15)),
+                const Spacer(),
+                Text(money(product['price'] as num), style: const TextStyle(color: violet, fontWeight: FontWeight.w800, fontSize: 16)),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
 
 class SellScreen extends StatefulWidget {
   const SellScreen({super.key, required this.caja});
@@ -810,7 +925,7 @@ class _SellScreenState extends State<SellScreen> {
     if (r != null) caja.applyPointsPay(r);
   }
 
-  Future<void> charge() async {
+  Future<void> charge({String? method}) async {
     if (caja.cart.isEmpty) {
       toast(context, 'Cargá algún producto primero.');
       return;
@@ -823,7 +938,7 @@ class _SellScreenState extends State<SellScreen> {
     if (atTable && caja.unsent.isNotEmpty) await sendKitchen(); // lo que falta va a la cocina antes de cobrar
     if (!mounted) return;
     final r = await dialog<(String, double?, List<Map<String, dynamic>>?, double)>(
-        (_) => ChargeDialog(caja: caja, title: atTable ? 'Cobrar ${caja.tableLabel(caja.table!)}' : 'Cobrar'));
+        (_) => ChargeDialog(caja: caja, title: atTable ? 'Cobrar ${caja.tableLabel(caja.table!)}' : 'Cobrar', initialMethod: method));
     if (r == null) return;
     await caja.charge(r.$1, r.$2, payments: r.$3, tip: r.$4);
     if (!mounted) return;
@@ -1197,7 +1312,7 @@ class _SellScreenState extends State<SellScreen> {
                   child: Text(caja.products.isEmpty ? 'El menú está vacío. Cargá productos en el panel de Trappi.' : 'No hay productos con esa búsqueda.',
                       style: const TextStyle(color: muted)))
               : GridView.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 210, mainAxisExtent: 122, crossAxisSpacing: 12, mainAxisSpacing: 12),
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 200, mainAxisExtent: 150, crossAxisSpacing: 12, mainAxisSpacing: 12),
                   itemCount: items.length,
                   itemBuilder: (_, i) {
                     final p = items[i];
@@ -1219,22 +1334,13 @@ class _SellScreenState extends State<SellScreen> {
                                 stockMenu(p, box == null ? Offset.zero : box.localToGlobal(box.size.center(Offset.zero)));
                               }
                             : null,
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: line)),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Row(children: [
-                              if (n != null) Kbd('$n'),
-                              if (favIds.contains(p['id']) && section != -1) const Padding(padding: EdgeInsets.only(left: 4), child: Text('⭐', style: TextStyle(fontSize: 12))),
-                              const Spacer(),
-                              if (noStock) const Text('Sin stock', style: TextStyle(color: red, fontSize: 12)),
-                              if (!noStock && caja.groupsOf(p).isNotEmpty) const Icon(Icons.tune, size: 15, color: muted),
-                            ]),
-                            const Spacer(),
-                            Text(p['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-                            const SizedBox(height: 4),
-                            Text(money(p['price'] as num), style: const TextStyle(color: violet, fontWeight: FontWeight.w800, fontSize: 16)),
-                          ]),
+                        child: ProductTile(
+                          product: p,
+                          shortcut: n,
+                          favorite: favIds.contains(p['id']) && section != -1,
+                          noStock: noStock,
+                          hasOptions: caja.groupsOf(p).isNotEmpty,
+                          promo: noStock ? null : caja.promoNow(p),
                         ),
                       ),
                     );
@@ -1460,12 +1566,20 @@ class _SellScreenState extends State<SellScreen> {
                 ),
               ),
             ]),
-            const SizedBox(height: 14),
+            const SizedBox(height: 8),
+            // cobro rápido: tocar el medio abre el cobro ya en ese medio (COBRAR / F2 abre en efectivo, como siempre)
+            Row(children: [
+              for (final (i, m) in caja.methods.indexed) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(child: _payButton(m['id'].toString(), m['label'].toString())),
+              ],
+            ]),
+            const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
                 onPressed: caja.cart.isEmpty ? null : charge,
-                style: FilledButton.styleFrom(backgroundColor: green, padding: const EdgeInsets.symmetric(vertical: 22)),
+                style: FilledButton.styleFrom(backgroundColor: green, padding: const EdgeInsets.symmetric(vertical: 18)),
                 child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Text('COBRAR', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 1)),
                   SizedBox(width: 10),
@@ -1476,6 +1590,28 @@ class _SellScreenState extends State<SellScreen> {
           ]),
         ),
       ]),
+    );
+  }
+
+  Widget _payButton(String id, String label) {
+    final icon = switch (id) { 'efectivo' => '💵', 'mercadopago' => '📱', 'transferencia' => '🏦', 'debito' => '💳', 'credito' => '💳', _ => '💰' };
+    final short = switch (id) { 'mercadopago' => 'Mercado Pago', 'transferencia' => 'Transferencia', _ => label };
+    return OutlinedButton(
+      onPressed: caja.cart.isEmpty ? null : () => charge(method: id),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+        minimumSize: const Size(0, 40),
+        side: const BorderSide(color: line, width: 1.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(icon, style: const TextStyle(fontSize: 16)),
+          const SizedBox(width: 6),
+          Text(short, maxLines: 1, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: ink)),
+        ]),
+      ),
     );
   }
 
@@ -1558,8 +1694,10 @@ class _SellScreenState extends State<SellScreen> {
 // ---------------------------------------------------------------- cobrar
 
 class ChargeDialog extends StatefulWidget {
-  const ChargeDialog({super.key, required this.caja, this.amount, this.title = 'Cobrar'});
+  const ChargeDialog({super.key, required this.caja, this.amount, this.title = 'Cobrar', this.initialMethod});
   final Caja caja;
+  /// el medio que tocó en el ticket (efectivo, Mercado Pago...): la ventana abre directo en ese
+  final String? initialMethod;
   final double? amount; // una parte de la mesa (si no, el ticket entero)
   final String title;
   @override
@@ -1569,7 +1707,7 @@ class ChargeDialog extends StatefulWidget {
 /// Cobro: un medio (Alt+1 a Alt+3) o mixto (Alt+4: parte en efectivo y parte con Mercado Pago o transferencia).
 /// Devuelve (medio, con cuánto paga en efectivo, pagos del mixto, propina).
 class _ChargeDialogState extends State<ChargeDialog> {
-  String method = 'efectivo';
+  late String method = widget.initialMethod ?? 'efectivo';
   final paid = TextEditingController();
   final mix = {for (final m in ['efectivo', 'mercadopago', 'transferencia']) m: TextEditingController()};
   final tipOther = TextEditingController();
