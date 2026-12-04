@@ -12,11 +12,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from ..db import get_db
-from ..models import DeliveryOffer, ModifierGroup, ModifierOption, Order, OrderMessage, Product, ProductStatus, Role, Store, StorePushSubscription, StoreStatus
+from ..models import DeliveryOffer, ModifierGroup, ModifierOption, Order, OrderMessage, Product, ProductStatus, Role, Store, StorePushSubscription, StoreSection, StoreStatus
 from ..services import audit, dispatch, platform, owner_alerts, pos, pos_salon, schedule, webpush
 from ..services.stock import restock
 from ..services.ratelimit import client_ip
-from ..services.orders import FINAL
+from ..services.orders import FINAL, advance, ready_at
 from ..services.store_hours import to_local
 from .admin import ORDER_CARD, _order_scope, can_manage_store, courier_options, guard, templates
 
@@ -71,8 +71,89 @@ def _board_context(db: Session, u):
         want = 'cocina' if col['key'] == 'cocina' else 'listo' if col['key'] == 'entregar' else ''
         col['counter'] = [s for s in counter if s.kitchen == want]
         col['tickets'] = [t for t in tickets if t.kitchen == want]
+    stations = _stations(db, orders, counter + tickets)
+    # "Para entregar": arriba los listos (hay que despacharlos), abajo una tira con los que ya salieron
+    entregar = columns[2]
+    entregar['on_way'] = [o for o in entregar['orders'] if o.status.value == 'EN_CAMINO']
+    entregar['orders'] = [o for o in entregar['orders'] if o.status.value != 'EN_CAMINO']
+    kds = _kitchen_tickets(columns[1], stations)
     return {'user': u, 'columns': columns, 'pending': columns[0]['orders'], 'to_local': to_local, 'offers': offers, 'courier_options': options, 'chats': chats,
-            'busy_hint': hint, 'pos': pos, 'json': json}
+            'busy_hint': hint, 'pos': pos, 'json': json, 'ready_at': ready_at, 'since': _status_since, 'origin_badge': origin_badge, 'has_allergy': has_allergy,
+            'stations': stations, 'station_names': sorted(set(stations.values()), key=str.lower), 'kds': kds, 'kstats': _kitchen_stats(kds)}
+
+
+# ---- datos para la comandera: de donde vino el pedido, estaciones, tiempo objetivo ----
+ORIGINS = {'app': ('📱', 'App'), 'web': ('🌐', 'Web'), 'whatsapp': ('💬', 'WhatsApp'), 'caja': ('📞', 'Teléfono')}
+ALLERGY_WORDS = ('alerg', 'celiac', 'celíac', 'sin tacc', 'gluten', 'intoler', 'vegan', 'vegetarian', 'sin lactosa', 'mani', 'maní', 'frutos secos')
+COUNTER_MINUTES = 20  # lo que se espera que tarde una venta del mostrador o una tanda de mesa
+
+
+def origin_badge(o: Order):
+    """(emoji, texto) de por donde entro el pedido. Mesa gana: se pidio sentado en el local."""
+    if o.table_name:
+        return '🍽', 'Mesa'
+    return ORIGINS.get(o.origin or '', ('🌐', 'Web'))
+
+
+def has_allergy(*texts) -> bool:
+    t = ' '.join(x for x in texts if x).lower()
+    return any(w in t for w in ALLERGY_WORDS)
+
+
+def _status_since(o: Order, status: str):
+    """Cuando paso a ese estado por ultima vez (del historial), o None."""
+    at = [e.created_at for e in o.events if e.status == status]
+    return max(at) if at else None
+
+
+def _stations(db: Session, orders, kitchen_rows) -> dict[int, str]:
+    """Producto -> seccion del menu ("Hamburguesas", "Bebidas"...): cada pantalla de cocina filtra las que prepara."""
+    pids = {it.product_id for o in orders for it in o.items if it.product_id}
+    for row in kitchen_rows:
+        pids |= {int(i['product_id']) for i in json.loads(row.items or '[]') if i.get('product_id')}
+    if not pids:
+        return {}
+    return dict(db.execute(select(Product.id, StoreSection.name).join(StoreSection, Product.section_id == StoreSection.id).where(Product.id.in_(pids))).all())
+
+
+def _kitchen_tickets(col, stations) -> list[dict]:
+    """Lo que hay en cocina (pedidos, mostrador y mesas) como comandas iguales para la vista cocina,
+    ordenadas por hora objetivo; las programadas para mas adelante van al final."""
+    now = datetime.utcnow()
+    out = []
+    for o in col['orders']:
+        nxt = advance(o)
+        items = [{'qty': it.quantity, 'name': it.product_name, 'mods': it.modifiers_text, 'note': None, 'station': stations.get(it.product_id, '')} for it in o.items]
+        due = ready_at(o)
+        out.append({'key': f'o{o.id}', 'label': f'#{o.id}', 'who': (o.customer.first_name if o.customer else ''), 'kind': o.delivery_method,
+                    'type': '🛵 Delivery' if o.delivery_method == 'delivery' else ('🍽 ' + o.table_name if o.table_name else '🛍 Retira'),
+                    'origin': origin_badge(o), 'start': o.confirmed_at or o.created_at, 'due': due, 'status': o.status.value,
+                    'later': bool(o.scheduled_for and o.scheduled_for - now > timedelta(minutes=o.store.prep_minutes + 15)),
+                    'items': items, 'notes': o.notes, 'allergy': has_allergy(o.notes, *(i['mods'] for i in items)),
+                    'url': f'/admin/orders/{o.id}/status', 'next': nxt[0] if nxt else None, 'back': 'PREPARANDO', 'order': o.id,
+                    'call': o.call_if_missing})
+    for kind, rows in (('caja', col['counter']), ('mesa', col['tickets'])):
+        for r in rows:
+            raw = json.loads(r.items or '[]')
+            items = [{'qty': i.get('quantity'), 'name': i.get('name'), 'mods': i.get('modifiers_text'), 'note': i.get('note'),
+                      'station': stations.get(int(i['product_id']), '') if i.get('product_id') else ''} for i in raw]
+            start = r.sold_at if kind == 'caja' else r.sent_at
+            out.append({'key': f'{kind}{r.id}', 'label': pos.call_label(r) if kind == 'caja' else r.label, 'who': '', 'kind': kind,
+                        'type': ('🍽 Acá' if r.service == 'aca' else '🛍 Llevar' if r.service == 'llevar' else '🧾 Mostrador') if kind == 'caja' else '🍽 Mesa',
+                        'origin': ('🧾', 'Caja') if kind == 'caja' else ('🍽', 'Mesa'), 'start': start, 'due': start + timedelta(minutes=COUNTER_MINUTES),
+                        'status': 'cocina', 'later': False, 'items': items, 'notes': None,
+                        'allergy': has_allergy(*(i['mods'] for i in items), *(i['note'] for i in items)),
+                        'url': f'/admin/comandas/{kind}/{r.id}', 'next': 'listo', 'back': 'cocina', 'order': None, 'call': False})
+    out.sort(key=lambda t: (t['later'], t['due']))
+    return out
+
+
+def _kitchen_stats(kds) -> dict:
+    now = datetime.utcnow()
+    active = [t for t in kds if not t['later']]
+    mins = [(now - t['start']).total_seconds() / 60 for t in active]
+    return {'cooking': len(active), 'late': sum(1 for t in active if t['due'] < now), 'later': len(kds) - len(active),
+            'avg': round(sum(mins) / len(mins)) if mins else 0}
 
 
 @router.get('', response_class=HTMLResponse)
@@ -84,11 +165,12 @@ def comandas(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get('/board', response_class=HTMLResponse)
-def comandas_board(request: Request, db: Session = Depends(get_db)):
-    """Solo las tarjetas: la pantalla las vuelve a pedir cuando cambia algun pedido."""
+def comandas_board(request: Request, vista: str = '', db: Session = Depends(get_db)):
+    """Solo las tarjetas: la pantalla las vuelve a pedir cuando cambia algun pedido. vista=cocina: comandas en fila (KDS)."""
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return Response(status_code=401)
-    response = templates.TemplateResponse(request, 'admin/_comandas_board.html', _board_context(db, u))
+    page = 'admin/_comandas_kds.html' if vista == 'cocina' else 'admin/_comandas_board.html'
+    response = templates.TemplateResponse(request, page, _board_context(db, u))
     response.headers['Cache-Control'] = 'no-store'
     return response
 

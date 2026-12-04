@@ -10,6 +10,10 @@
 <link rel="icon" type="image/png" href="/static/icons/comandas-192.png?v={{ ASSET_VERSION }}">
 <link rel="apple-touch-icon" href="/static/icons/comandas-192.png?v={{ ASSET_VERSION }}">
 <link rel="stylesheet" href="/static/css/comandas.css?v={{ ASSET_VERSION }}">
+<script>/* vista y tamaño elegidos en esta pantalla: se aplican antes de dibujar (sin parpadeo) */
+try { var v = JSON.parse(localStorage.getItem('comandas_vista') || '""'), z = JSON.parse(localStorage.getItem('comandas_zoom') || '1');
+  if (v === 'cocina') document.documentElement.className = 'kds loading';
+  if (z && z !== 1) document.documentElement.style.setProperty('--zoom', z); } catch (e) {}</script>
 </head>
 <body>
 <header class="c-top">
@@ -36,6 +40,9 @@
   <div class="c-tools">
     <span class="c-clock" id="clock" aria-label="Hora actual"></span>
     <span class="c-live" id="live" title="Conectado: los pedidos llegan solos">En vivo</span>
+    <button class="c-btn small ghost" id="vista-btn" type="button" title="Cambiar entre la vista del mostrador (columnas) y la de cocina (comandas en fila)">🍳 Vista cocina</button>
+    <span class="c-zoom" role="group" aria-label="Tamaño de letra"><button class="c-btn small ghost" type="button" data-zoom="-1" aria-label="Letra más chica">A−</button><button class="c-btn small ghost" type="button" data-zoom="1" aria-label="Letra más grande">A+</button></span>
+    <button class="c-btn small ghost icon" id="full-btn" type="button" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>
     <button class="c-btn small ghost" id="install" hidden>⬇ Instalar</button>
     <button class="c-btn small ghost icon" id="settings-btn" aria-expanded="false" aria-controls="settings" title="Ajustes">⚙</button>
   </div>

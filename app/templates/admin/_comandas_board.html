@@ -12,24 +12,24 @@
 {% set nxt = advance(o) %}
 {% set limit = o.store.prep_minutes %}
 {% set left_cls = '' %}{% if o.scheduled_for %}{% set l = minutes_until(o.scheduled_for) %}{% set left_cls = 't-sched' if l > limit else ('t-warn' if l >= 0 else 't-late') %}{% endif %}
-<article class="k-card col-{{ column }} st-{{ o.status.value|lower }} {{ left_cls }}" data-created="{{ o.created_at.isoformat() }}Z" data-limit="{{ limit }}"{% if o.scheduled_for %} data-due="{{ o.scheduled_for.isoformat() }}Z"{% endif %}>
+<article class="k-card col-{{ column }} st-{{ o.status.value|lower }} {{ left_cls }}" data-created="{{ o.created_at.isoformat() }}Z" data-limit="{{ limit }}"{% if o.scheduled_for %} data-due="{{ o.scheduled_for.isoformat() }}Z"{% elif column != 'nuevos' %} data-ready="{{ ready_at(o).isoformat() }}Z"{% endif %}{% set listo = since(o, 'LISTO') if o.status.value == 'LISTO' else none %}{% if listo %} data-listo="{{ listo.isoformat() }}Z"{% endif %}>
   <header class="k-head">
     <span class="k-num">#{{ o.id }}</span>
     <span class="k-type {{ o.delivery_method }}">{{ '🛵 Delivery' if o.delivery_method == 'delivery' else ('🍽 ' ~ o.table_name if o.table_name else '🛍 Retira') }}</span>
-    {% if o.origin == 'caja' %}<span class="k-type counter" title="Lo cargaron en la caja (pedido por teléfono)">📞 Teléfono</span>{% endif %}
+    {% set ob = origin_badge(o) %}{% if not o.table_name %}<span class="k-origin o-{{ o.origin or 'web' }}" title="Entró por {{ ob[1] }}">{{ ob[0] }} {{ ob[1] }}</span>{% endif %}
     {% if o.scheduled_for %}<span class="k-timer" title="Programado para las {{ to_local(o.scheduled_for).strftime('%H:%M') }} · empezalo {{ limit }} min antes">{% set left = minutes_until(o.scheduled_for) %}<small>{{ 'faltan' if left >= 0 else 'pasó' }}</small><b>{{ left|abs }}</b><small>min</small></span>
-    {% else %}<span class="k-timer" title="Entró a las {{ to_local(o.created_at).strftime('%H:%M') }} · estimado {{ limit }} min"><b>{{ minutes_since(o.created_at) }}</b><small>min</small></span>{% endif %}
+    {% else %}<span class="k-timer" title="Entró a las {{ to_local(o.created_at).strftime('%H:%M') }} · estimado {{ limit }} min"><b>{{ minutes_since(o.created_at) }}</b><small>min</small><em class="k-due"></em></span>{% endif %}
   </header>
   <div class="k-body">
+    <ul class="k-items">
+      {% for it in o.items %}<li data-chk="o{{ o.id }}-{{ loop.index0 }}" data-qty="{{ it.quantity }}" data-name="{{ it.product_name }}{{ ' · ' ~ it.modifiers_text if it.modifiers_text }}" data-st="{{ stations.get(it.product_id, '') }}"><span class="k-qty">{{ it.quantity }}</span><div><b>{{ it.product_name }}</b>{% if it.modifiers_text %}<small>+ {{ it.modifiers_text }}</small>{% endif %}{% if it.weight_grams %}<small><a href="/admin/orders/{{ o.id }}#peso">⚖️ {{ 'Pesó ' ~ weight_label(it.weight_real_grams) if it.weight_real_grams else 'Cargá el peso real' }}</a></small>{% endif %}</div></li>{% endfor %}
+      {% if o.call_if_missing %}<li class="k-call">📞 Si falta algo, llamar al cliente</li>{% endif %}
+    </ul>
     <div class="k-who">{{ o.customer.first_name if o.customer else 'Cliente' }} {{ o.customer.last_name if o.customer else '' }}{% if column != 'nuevos' %} <span class="k-stage">{{ o.status.value|human }}</span>{% endif %}</div>
     {% if o.delivery_method == 'delivery' and o.address %}<div class="k-addr">📍 {% if o.lat is not none %}<a href="https://www.google.com/maps/search/?api=1&query={{ o.lat }},{{ o.lng }}" target="_blank" rel="noopener">{{ o.address }}</a>{% else %}{{ o.address }}{% endif %}{% if o.reference %} · {{ o.reference }}{% endif %}{% if o.distance_km is not none %} · {{ '%.1f'|format(o.distance_km)|replace('.', ',') }} km{% endif %}</div>{% endif %}
     {% if user.role.value == 'SUPERADMIN' %}<div class="k-addr">🏪 {{ o.store.name }}</div>{% endif %}
-    <ul class="k-items">
-      {% for it in o.items %}<li><span class="k-qty">{{ it.quantity }}</span><div><b>{{ it.product_name }}</b>{% if it.modifiers_text %}<small>+ {{ it.modifiers_text }}</small>{% endif %}{% if it.weight_grams %}<small><a href="/admin/orders/{{ o.id }}#peso">⚖️ {{ 'Pesó ' ~ weight_label(it.weight_real_grams) if it.weight_real_grams else 'Cargá el peso real' }}</a></small>{% endif %}</div></li>{% endfor %}
-      {% if o.call_if_missing %}<li class="k-call">📞 Si falta algo, llamar al cliente</li>{% endif %}
-    </ul>
     {% if o.scheduled_for %}<div class="k-sched">🕒 <b>Programado para las {{ to_local(o.scheduled_for).strftime('%H:%M') }}</b>{% if to_local(o.scheduled_for).date() != to_local(o.created_at).date() %} del {{ to_local(o.scheduled_for).strftime('%d/%m') }}{% endif %} · tenelo listo para esa hora</div>{% endif %}
-    {% if o.notes %}<div class="k-note">💬 {{ o.notes }}</div>{% endif %}
+    {% if o.notes %}<div class="k-note {{ 'allergy' if has_allergy(o.notes) }}">{{ '⚠️' if has_allergy(o.notes) else '💬' }} {{ o.notes }}</div>{% endif %}
     {% set paid = payments.is_paid(o) %}{% set ch = payments.change_for(o) %}
     <div class="k-pay {{ 'paid' if paid else ('transfer' if o.payment_method == 'transferencia' else 'cash') }}">
       <span>{% if paid %}✓ <b>Pagado</b> · {{ payments.method_label(o) }}{% elif o.payment_method == 'mercadopago' %}💳 <b>{{ payments.status_text(o) }}</b>{% elif o.payment_method == 'transferencia' %}🏦 <b>Transferencia</b> sin confirmar{% else %}💵 <b>Efectivo</b>{% if o.cash_with %} · paga con {{ money(o.cash_with) }}{% if ch %} (vuelto {{ money(ch) }}){% endif %}{% endif %}{% endif %}</span>
@@ -97,16 +97,16 @@
 {% endmacro %}
 
 {% macro counter_card(v, column) %}
-{% set items = json.loads(v.items or '[]') %}
+{% set items = json.loads(v.items or '[]') %}{% set chk = 'caja' ~ v.id %}
 <article class="k-card k-counter col-{{ column }}" data-created="{{ v.sold_at.isoformat() }}Z" data-limit="20">
   <header class="k-head">
     <span class="k-num">{{ pos.call_label(v) }}</span>
     <span class="k-type counter" title="Venta del mostrador (Trappi Caja)">{{ '🍽 Acá' if v.service == 'aca' else '🛍 Llevar' if v.service == 'llevar' else '🧾 Mostrador' }}</span>
-    <span class="k-timer" title="Se cobró a las {{ to_local(v.sold_at).strftime('%H:%M') }}"><b>{{ minutes_since(v.sold_at) }}</b><small>min</small></span>
+    <span class="k-timer" title="Se cobró a las {{ to_local(v.sold_at).strftime('%H:%M') }}"><b>{{ minutes_since(v.sold_at) }}</b><small>min</small><em class="k-due"></em></span>
   </header>
   <div class="k-body">
     <ul class="k-items">
-      {% for it in items %}<li><span class="k-qty">{{ it.quantity }}</span><div><b>{{ it.name }}</b>{% if it.modifiers_text %}<small>+ {{ it.modifiers_text }}</small>{% endif %}{% if it.note %}<small class="k-line-note">✏️ {{ it.note }}</small>{% endif %}</div></li>{% endfor %}
+      {% for it in items %}<li data-chk="{{ chk }}-{{ loop.index0 }}" data-qty="{{ it.quantity }}" data-name="{{ it.name }}{{ ' · ' ~ it.modifiers_text if it.modifiers_text }}" data-st="{{ stations.get(it.product_id|int, '') if it.product_id else '' }}"><span class="k-qty">{{ it.quantity }}</span><div><b>{{ it.name }}</b>{% if it.modifiers_text %}<small>+ {{ it.modifiers_text }}</small>{% endif %}{% if it.note %}<small class="k-line-note">✏️ {{ it.note }}</small>{% endif %}</div></li>{% endfor %}
     </ul>
   </div>
   <footer class="k-foot">
@@ -120,16 +120,16 @@
 {% endmacro %}
 
 {% macro table_card(t, column) %}
-{% set items = json.loads(t.items or '[]') %}
+{% set items = json.loads(t.items or '[]') %}{% set chk = 'mesa' ~ t.id %}
 <article class="k-card k-counter k-table col-{{ column }}" data-created="{{ t.sent_at.isoformat() }}Z" data-limit="20">
   <header class="k-head">
     <span class="k-num">{{ t.label }}</span>
     <span class="k-type counter" title="Tanda de una mesa (Trappi Caja)">🍽 Mesa</span>
-    <span class="k-timer" title="Se mandó a las {{ to_local(t.sent_at).strftime('%H:%M') }}"><b>{{ minutes_since(t.sent_at) }}</b><small>min</small></span>
+    <span class="k-timer" title="Se mandó a las {{ to_local(t.sent_at).strftime('%H:%M') }}"><b>{{ minutes_since(t.sent_at) }}</b><small>min</small><em class="k-due"></em></span>
   </header>
   <div class="k-body">
     <ul class="k-items">
-      {% for it in items %}<li><span class="k-qty">{{ it.quantity }}</span><div><b>{{ it.name }}</b>{% if it.modifiers_text %}<small>+ {{ it.modifiers_text }}</small>{% endif %}{% if it.note %}<small class="k-line-note">✏️ {{ it.note }}</small>{% endif %}</div></li>{% endfor %}
+      {% for it in items %}<li data-chk="{{ chk }}-{{ loop.index0 }}" data-qty="{{ it.quantity }}" data-name="{{ it.name }}{{ ' · ' ~ it.modifiers_text if it.modifiers_text }}" data-st="{{ stations.get(it.product_id|int, '') if it.product_id else '' }}"><span class="k-qty">{{ it.quantity }}</span><div><b>{{ it.name }}</b>{% if it.modifiers_text %}<small>+ {{ it.modifiers_text }}</small>{% endif %}{% if it.note %}<small class="k-line-note">✏️ {{ it.note }}</small>{% endif %}</div></li>{% endfor %}
     </ul>
   </div>
   <footer class="k-foot">
@@ -142,24 +142,34 @@
 {% endmacro %}
 
 <div id="board-data" hidden data-pending="{{ pending|map(attribute='id')|join(',') }}"
-     data-counts="{% for col in columns %}{{ col.orders|length + col.counter|length + col.tickets|length }}{{ ',' if not loop.last }}{% endfor %}"
+     data-counts="{% for col in columns %}{{ col.orders|length + col.counter|length + col.tickets|length + (col.on_way|length if col.on_way else 0) }}{{ ',' if not loop.last }}{% endfor %}"
      data-summary="{% for o in pending %}#{{ o.id }} · {{ o.customer.first_name if o.customer else 'Cliente' }} · {{ money(o.total) }}{{ '\n' if not loop.last }}{% endfor %}"></div>
 
 {% if busy_hint %}<form method="post" action="/admin/comandas/demora" class="js-store k-hint">{{ csrf_input() }}
   <span>🔥 Tenés <b>{{ busy_hint }} pedidos</b> entre nuevos y en cocina. ¿Le avisamos a los clientes que tardás un poco más?</span>
   <button class="k-btn" name="mode" value="15">Sumar +15 min</button><button class="k-btn ghost" name="mode" value="30">+30 min</button>
 </form>{% endif %}
+<div class="k-prep" id="k-prep" hidden><b>🔥 A preparar ahora</b><div class="k-prep-list" id="k-prep-list"></div></div>
 <div class="k-board">
   {% set empty = {'nuevos': ('🔔', 'Sin pedidos nuevos', 'Cuando entre uno va a sonar la alarma.'), 'cocina': ('🍳', 'Nada en la cocina', 'Los pedidos aceptados aparecen acá.'), 'entregar': ('📦', 'Nada para entregar', 'Los pedidos listos aparecen acá.')} %}
   {% for col in columns %}
-  <section class="k-col k-col-{{ col.key }} {{ 'has-orders' if col.orders or col.counter or col.tickets }}">
-    <h2><span>{{ col.title }}</span><b>{{ col.orders|length + col.counter|length + col.tickets|length }}</b></h2>
+  <section class="k-col k-col-{{ col.key }} {{ 'has-orders' if col.orders or col.counter or col.tickets or col.on_way }}">
+    <h2><span>{{ col.title if col.key != 'entregar' else 'Listos' }}</span><b>{{ col.orders|length + col.counter|length + col.tickets|length }}</b></h2>
     <div class="k-list">
       {% for o in col.orders %}{{ card(o, col.key) }}{% endfor %}
       {% for v in col.counter %}{{ counter_card(v, col.key) }}{% endfor %}
       {% for t in col.tickets %}{{ table_card(t, col.key) }}{% endfor %}
-      {% if not col.orders and not col.counter and not col.tickets %}{% set e = empty[col.key] %}<div class="k-empty"><span>{{ e[0] }}</span><b>{{ e[1] }}</b><small>{{ e[2] }}</small></div>{% endif %}
+      {% if not col.orders and not col.counter and not col.tickets and not col.on_way %}{% set e = empty[col.key] %}<div class="k-empty"><span>{{ e[0] }}</span><b>{{ e[1] }}</b><small>{{ e[2] }}</small></div>{% endif %}
     </div>
+    {% if col.on_way %}<div class="k-onway" aria-label="En camino">
+      <b class="k-onway-t">🛵 En camino · {{ col.on_way|length }}</b>
+      {% for o in col.on_way %}{% set failed = o.delivery_failed_at or o.pickup_paid is not none %}
+      {% if failed %}{{ card(o, col.key) }}{% else %}
+      <div class="k-onway-row" data-created="{{ o.created_at.isoformat() }}Z"><b>#{{ o.id }}</b><span>{{ o.courier.name if o.courier else 'Cadete' }}</span><small>{{ (o.customer.first_name if o.customer else '') }}{% if o.address %} · {{ o.address }}{% endif %}</small>
+        <em title="Salió del local">{% set out = since(o, 'EN_CAMINO') %}{{ minutes_since(out) if out else '—' }}'</em>
+        {% if o.courier_id and o.delivery_method == 'delivery' %}<button type="button" class="k-btn icon k-chat" data-chat="{{ o.id }}" data-last="{{ chats.get(o.id, 0) }}" data-courier="{{ o.courier.name if o.courier else '' }}" title="Chat con el cadete" aria-label="Chat con el cadete del pedido #{{ o.id }}">🛵<i class="k-dot" hidden></i></button>{% endif %}
+      </div>{% endif %}{% endfor %}
+    </div>{% endif %}
   </section>
   {% endfor %}
 </div>

@@ -1,0 +1,52 @@
+{# Vista cocina: comandas en fila, como los papelitos del riel. Se elige en comandas con "Vista cocina" (queda guardado en esa pantalla). #}
+{% macro money(v) %}${{ '{:,.0f}'.format(v).replace(',', '.') }}{% endmacro %}
+<div id="board-data" hidden data-pending="{{ pending|map(attribute='id')|join(',') }}"
+     data-summary="{% for o in pending %}#{{ o.id }} · {{ o.customer.first_name if o.customer else 'Cliente' }} · {{ money(o.total) }}{{ '\n' if not loop.last }}{% endfor %}"></div>
+
+<div class="kd">
+  <div class="kd-bar">
+    <div class="kd-stats" aria-label="Resumen de la cocina">
+      <span><b>{{ kstats.cooking }}</b> en cocina</span>
+      <span class="{{ 'bad' if kstats.late }}"><b>{{ kstats.late }}</b> {{ 'atrasado' if kstats.late == 1 else 'atrasados' }}</span>
+      <span><b>{{ kstats.avg }}'</b> promedio</span>
+      {% if kstats.later %}<span class="soft"><b>{{ kstats.later }}</b> {{ 'programado' if kstats.later == 1 else 'programados' }}</span>{% endif %}
+    </div>
+    {% if pending %}<button type="button" class="kd-new" data-vista="mostrador">🔔 {{ pending|length }} {{ 'pedido nuevo' if pending|length == 1 else 'pedidos nuevos' }} para aceptar →</button>{% endif %}
+    {% if station_names %}<div class="kd-stations" id="kd-stations" role="group" aria-label="Qué prepara esta pantalla">
+      <button type="button" class="kd-chip" data-station="">Todo</button>{% for s in station_names %}<button type="button" class="kd-chip" data-station="{{ s }}">{{ s }}</button>{% endfor %}
+    </div>{% endif %}
+    <button type="button" class="kd-recall" id="kd-recall" hidden>↩ Volver a abrir el último</button>
+  </div>
+
+  <div class="kd-row">
+    {% for t in kds %}
+    <article class="kd-t st-{{ t.status|lower }} {{ 'later' if t.later }} {{ 'has-allergy' if t.allergy }}" data-key="{{ t.key }}"
+             data-created="{{ t.start.isoformat() }}Z" data-ready="{{ t.due.isoformat() }}Z" data-limit="20">
+      <header class="kd-h">
+        <span class="kd-n" aria-hidden="true"></span>
+        <b class="kd-id">{{ t.label }}</b>
+        <span class="k-timer"><b>{{ minutes_since(t.start) }}</b><small>min</small><em class="k-due"></em></span>
+      </header>
+      <div class="kd-sub"><span>{{ t.type }}</span><span>{{ t.origin[0] }} {{ t.origin[1] }}</span>{% if t.who %}<b>{{ t.who }}</b>{% endif %}</div>
+      {% if t.later %}<div class="kd-later">🕒 Programado para las {{ to_local(t.due).strftime('%H:%M') }}</div>{% endif %}
+      {% if t.allergy %}<div class="kd-allergy">⚠️ Alergia o dieta: leé la nota</div>{% endif %}
+      <ul class="k-items kd-items">
+        {% for it in t['items'] %}<li data-chk="{{ t.key }}-{{ loop.index0 }}" data-qty="{{ it.qty }}" data-name="{{ it.name }}" data-st="{{ it.station }}"><span class="k-qty">{{ it.qty }}</span><div><b>{{ it.name }}</b>{% if it.mods %}<small>+ {{ it.mods }}</small>{% endif %}{% if it.note %}<small class="k-line-note">✏️ {{ it.note }}</small>{% endif %}</div></li>{% endfor %}
+        {% if t.call %}<li class="k-call">📞 Si falta algo, llamar al cliente</li>{% endif %}
+      </ul>
+      {% if t.notes %}<div class="k-note {{ 'allergy' if t.allergy }}">{{ '⚠️' if t.allergy else '💬' }} {{ t.notes }}</div>{% endif %}
+      <footer class="kd-f">
+        {% if t.next %}
+        <form method="post" action="{{ t.url }}" class="js-status js-bump" data-status="{{ t.next }}" data-back="{{ t.back }}" data-label="{{ t.label }}"{% if t.order %} data-order="{{ t.order }}"{% endif %}>{{ csrf_input() }}
+          <input type="hidden" name="status" value="{{ t.next }}"><input type="hidden" name="back" value="/admin/comandas">
+          <button class="kd-bump {{ 'start' if t.next == 'PREPARANDO' }}">{{ '▶ Empezar' if t.next == 'PREPARANDO' else '✓ Listo' }}</button>
+        </form>{% endif %}
+        {% if t.order %}<button type="button" class="kd-print" data-print="{{ t.order }}" title="Imprimir ticket" aria-label="Imprimir ticket de {{ t.label }}">🖨</button>{% endif %}
+      </footer>
+    </article>
+    {% else %}
+    <div class="kd-empty"><span>🍳</span><b>Nada para cocinar</b><small>Cuando aceptes un pedido aparece acá, del más viejo al más nuevo.</small></div>
+    {% endfor %}
+  </div>
+  <p class="kd-keys">Teclado: <kbd>1</kbd>–<kbd>9</kbd> marca la comanda de esa posición · <kbd>0</kbd> vuelve a abrir la última</p>
+</div>
