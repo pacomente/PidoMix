@@ -1,8 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { Button, SlideButton } from '@/components/ui';
+import { seenId, useSeenVersion } from '@/lib/chat-seen';
 import { km, money } from '@/lib/format';
 import { openNav } from '@/lib/nav';
 import { radius, themed, type Palette } from '@/lib/theme';
@@ -11,8 +13,10 @@ import { useColors, usePrefs } from '@/state/prefs';
 
 type St = ReturnType<typeof useSt>;
 
-function Action({ icon, label, onPress, st, c, primary, done, disabled }: {
+function Action({ icon, label, onPress, st, c, primary, done, disabled, badge }: {
   icon: React.ComponentProps<typeof Ionicons>['name']; label: string; onPress: () => void; st: St; c: Palette; primary?: boolean; done?: boolean; disabled?: boolean;
+  /** punto rojo: hay un mensaje nuevo */
+  badge?: boolean;
 }) {
   const fg = primary ? '#fff' : done ? c.moneyText : c.ink;
   return (
@@ -20,6 +24,7 @@ function Action({ icon, label, onPress, st, c, primary, done, disabled }: {
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }}>
       <Ionicons name={icon} size={22} color={fg} />
       <Text style={[st.actionText, { color: fg }]} numberOfLines={1}>{label}</Text>
+      {badge && <View style={st.badge} accessibilityLabel="Mensaje nuevo" />}
     </Pressable>
   );
 }
@@ -182,7 +187,14 @@ export function TripSheet({ trip, stops = [], busy, eta, onPickup, onDeliver, on
   const count = trip.items.reduce((n, i) => n + i.quantity, 0);
   const pickup = trip.stage === 'pickup';
   const place = pickup ? trip.store : trip.customer;
-  const contact = pickup ? trip.store.whatsapp : trip.customer.whatsapp;
+  // chat: en el retiro se abre el del local; en la entrega, el del cliente. Punto rojo si hay mensaje sin leer.
+  useSeenVersion();
+  const chatThread = pickup ? 'local' : 'cliente';
+  const unread = (['cliente', 'local'] as const).some(t => (trip.chat_last?.[t] ?? 0) > seenId(trip.order_id, t));
+  const openChat = () => {
+    const t = (['cliente', 'local'] as const).find(x => (trip.chat_last?.[x] ?? 0) > seenId(trip.order_id, x)) ?? chatThread;
+    router.push({ pathname: '/chat', params: { order: String(trip.order_id), thread: t } });
+  };
   const phone = pickup ? trip.store.phone : trip.customer.phone;
   const main = mode === 'main';
   const [arriveErr, setArriveErr] = useState<string | null>(null);
@@ -219,7 +231,7 @@ export function TripSheet({ trip, stops = [], busy, eta, onPickup, onDeliver, on
         <View style={st.actions}>
           <Action primary icon="navigate" label="Navegar" onPress={() => openNav(place, navApp)} st={st} c={c} />
           {!!phone && <Action icon="call" label="Llamar" onPress={() => Linking.openURL(`tel:${phone}`)} st={st} c={c} />}
-          {!!contact && <Action icon="logo-whatsapp" label="WhatsApp" onPress={() => Linking.openURL(contact)} st={st} c={c} />}
+          {!!trip.chat && <Action icon="chatbubbles" label="Chat" onPress={openChat} badge={unread} st={st} c={c} />}
           {!pickup && !!onArrived && !trip.failed && (
             <Action icon={arrivedNow ? 'checkmark-circle' : 'home'} label={arrivedNow ? 'Avisado' : 'Llegué'} done={arrivedNow} disabled={arrivedNow || busy} onPress={arrive} st={st} c={c} />
           )}
@@ -284,6 +296,7 @@ export function TripSheet({ trip, stops = [], busy, eta, onPickup, onDeliver, on
 }
 
 const useSt = themed(c => ({
+  badge: { position: 'absolute', top: 6, right: 10, width: 11, height: 11, borderRadius: 6, backgroundColor: c.danger, borderWidth: 2, borderColor: c.card },
   sheet: { backgroundColor: c.card, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: 18, paddingTop: 10, gap: 6, shadowColor: '#000', shadowOpacity: c.shadow, shadowRadius: 16, elevation: 12 },
   grab: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: c.line, marginBottom: 6 },
   steps: { flexDirection: 'row', gap: 6, marginBottom: 6 },

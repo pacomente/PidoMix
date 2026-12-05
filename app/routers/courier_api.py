@@ -55,7 +55,7 @@ class AppDisabled(Exception):
         self.message = message
 
 
-def current_courier(authorization: str = Header(''), db: Session = Depends(get_db)) -> Courier:
+def current_courier(authorization: str = Header(''), x_trappi_chat: str = Header(''), db: Session = Depends(get_db)) -> Courier:
     cfg = platform.get_all(db)
     if not cfg['app_repartidor_enabled']:
         raise AppDisabled(platform.app_status(cfg, 'repartidor')['message'])
@@ -67,6 +67,8 @@ def current_courier(authorization: str = Header(''), db: Session = Depends(get_d
     c = db.get(Courier, int(data.get('id', 0)))
     if not c or not c.active or c.token_version != data.get('v'):
         raise AuthError()
+    if x_trappi_chat == '1':
+        delivery_safety.mark_chat_app(c.id)  # esta app lee el chat del pedido
     return c
 
 
@@ -200,6 +202,8 @@ def trip_json(db: Session, o: Order, courier: Courier) -> dict:
         'fail_reasons': [{'code': k, 'label': v} for k, v in dispatch.FAIL_REASONS.items()] if (picked and plans.fleet_security(o)) else [],
         'safety': safety_json(db, o) if picked else None,
         'chat': delivery_safety.chat_open(db, o)[1],
+        # ultimo mensaje que le mandaron (cliente / local): la app marca "mensaje nuevo"
+        'chat_last': delivery_safety.last_incoming(db, o),
         'pay_store': store_payment(db, o, courier),
         'payout': payout_json(o.courier_pay_breakdown, o.courier_pay if o.courier_pay is not None else o.shipping),
         'route_km': o.route_km, 'zone': o.zone_name,

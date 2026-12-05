@@ -123,6 +123,10 @@ export type Trip = {
   trip_km: number | null;
   /** en camino: si ya avisó que llegó a la puerta */
   safety?: { arrived: boolean; wait_left: number | null; wait_minutes: number } | null;
+  /** se puede chatear con el cliente y el local */
+  chat?: boolean;
+  /** id del último mensaje que le mandaron en cada chat (para marcar "mensaje nuevo") */
+  chat_last?: { cliente: number; local: number };
 };
 
 export type TripPayment = {
@@ -171,3 +175,7 @@ export type History = Earnings & {
   /** lo ganado por día (hora de Argentina), del más viejo a hoy */
   days?: { date: string; label: string; earnings: number; trips: number }[];
 };
+
+export type ChatThread = 'cliente' | 'local';
+export type ChatMessage = { id: number; sender: 'courier' | 'customer' | 'store' | 'system'; text: string | null; photo: string | null; at: string };
+export type Chat = { thread: ChatThread; can_write: boolean; messages: ChatMessage[] };

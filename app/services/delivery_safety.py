@@ -14,7 +14,7 @@ y chatea con el cliente y con el local sin pasarse los teléfonos.
 import io
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ..models import Order, OrderMessage, OrderPhoto, OrderStatus
@@ -172,9 +172,27 @@ def delivery_photo_missing(db: Session, order: Order) -> bool:
 
 # ---------- chat ----------
 
+# Cadetes cuya app tiene chat (1.10.0 en adelante): la app lo avisa en cada consulta. Las versiones viejas no lo
+# pueden leer, asi que con ellas el chat no se ofrece (el cliente no le escribe a nadie). En memoria: una sola
+# instancia; al reiniciar se vuelve a saber con la proxima consulta de la app (cada pocos segundos).
+CHAT_APP_TTL = timedelta(hours=12)
+_chat_apps: dict[int, datetime] = {}
+
+
+def mark_chat_app(courier_id: int) -> None:
+    _chat_apps[courier_id] = datetime.utcnow()
+
+
+def courier_has_chat(courier_id: int | None) -> bool:
+    seen = _chat_apps.get(courier_id) if courier_id else None
+    return seen is not None and datetime.utcnow() - seen <= CHAT_APP_TTL
+
+
 def chat_open(db: Session, order: Order, now: datetime | None = None) -> tuple[bool, bool]:
-    """(se puede leer, se puede escribir). Solo con un cadete asignado."""
+    """(se puede leer, se puede escribir). Solo con un cadete asignado que tenga la app con chat."""
     if not platform.get_all(db)['order_chat_enabled'] or order.courier_id is None and order.status not in (OrderStatus.ENTREGADO, OrderStatus.CANCELADO):
+        return False, False
+    if order.status not in (OrderStatus.ENTREGADO, OrderStatus.CANCELADO) and not courier_has_chat(order.courier_id):
         return False, False
     now = now or datetime.utcnow()
     if order.status in (OrderStatus.ENTREGADO, OrderStatus.CANCELADO):
@@ -209,6 +227,15 @@ def post(db: Session, order: Order, thread: str, sender: str, text: str = '', ph
 def messages(db: Session, order: Order, thread: str, after: int = 0, limit: int = 100) -> list[OrderMessage]:
     return db.scalars(select(OrderMessage).where(OrderMessage.order_id == order.id, OrderMessage.thread == thread, OrderMessage.id > after)
                       .order_by(OrderMessage.id).limit(limit)).all()
+
+
+def last_incoming(db: Session, order: Order) -> dict[str, int]:
+    """Por cada chat del cadete, el id del ultimo mensaje que no mando el (0 si no hay)."""
+    rows = db.execute(select(OrderMessage.thread, func.max(OrderMessage.id)).where(
+        OrderMessage.order_id == order.id, OrderMessage.sender != 'courier').group_by(OrderMessage.thread)).all()
+    out = {t: 0 for t in THREADS}
+    out.update({t: i or 0 for t, i in rows if t in out})
+    return out
 
 
 def message_json(m: OrderMessage, photo_url) -> dict:

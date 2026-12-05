@@ -35,7 +35,7 @@ def env(tmp_path_factory):
         db.add_all([Courier(name="Fede Flota", phone="2912222222", pin_hash=hash_password("5678")),
                     User(email="local@test.local", password_hash=hash_password("Local-Test-123!"), role=Role.STORE_ADMIN, store_id=store.id)])
         from app.models import Setting
-        db.add(Setting(key="order_chat_enabled", value="1"))  # viene apagado: la app de repartidores 1.6.1 no tiene chat
+        db.add(Setting(key="order_chat_enabled", value="1"))
         db.commit()
     from app.services import platform
     platform.invalidate()
@@ -56,7 +56,7 @@ def jpeg(color=(200, 30, 30)) -> bytes:
 
 def courier(c):
     r = c.post("/api/courier/v1/login", json={"phone": "2912222222", "pin": "5678"})
-    return {"Authorization": "Bearer " + r.json()["token"]}
+    return {"Authorization": "Bearer " + r.json()["token"], "X-Trappi-Chat": "1"}  # la app con chat (1.10.0+)
 
 
 def new_order(status="EN_CAMINO", paid_store=False, method="delivery"):
@@ -276,3 +276,23 @@ def test_asistente_de_voz(env):
     store_login(env)
     local = env.get(f"/admin/orders/{oid}/chat?thread=local").json()["messages"]
     assert local[-1]["text"] == "Se me pinchó la rueda, llego tarde."
+
+
+def test_chat_solo_con_la_app_del_cadete_que_lo_lee(env):
+    """Con la app vieja del cadete (sin chat) el cliente no ve el chat; con la 1.10.0 sí, y la app ve el mensaje nuevo."""
+    from app.db import SessionLocal
+    from app.models import Order
+    from app.services import delivery_safety
+    oid, tok = new_order()
+    with_chat = courier(env)
+    old_app = {"Authorization": with_chat["Authorization"]}
+    delivery_safety._chat_apps.clear()
+    env.get("/api/courier/v1/me", headers=old_app)
+    assert env.post(f"/api/v1/orders/{oid}/chat", json={"t": tok, "text": "hola"}).status_code in (404, 409)
+    assert env.get(f"/api/courier/v1/trip/{oid}/chat", headers=with_chat).json()["can_write"] is True
+    r = env.post(f"/api/v1/orders/{oid}/chat", json={"t": tok, "text": "Toco timbre 2B"})
+    assert r.status_code == 200
+    with SessionLocal() as db:
+        assert delivery_safety.last_incoming(db, db.get(Order, oid)) == {"cliente": r.json()["message"]["id"], "local": 0}
+    trip = env.get("/api/courier/v1/me", headers=with_chat).json()["trip"]
+    assert trip["chat"] is True and set(trip["chat_last"]) == {"cliente", "local"}
