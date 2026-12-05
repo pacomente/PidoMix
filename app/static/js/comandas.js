@@ -123,7 +123,7 @@
   function setVista(v) {
     vista = v; store.set('vista', v);
     document.documentElement.classList.toggle('kds', v === 'cocina');
-    const vb = $('vista-btn'); if (vb) vb.textContent = v === 'cocina' ? '🧾 Vista mostrador' : '🍳 Vista cocina';
+    document.querySelectorAll('.c-seg [data-vista]').forEach(x => { x.classList.toggle('on', x.dataset.vista === v); x.setAttribute('aria-pressed', x.dataset.vista === v ? 'true' : 'false'); });
     return refresh();
   }
 
@@ -246,6 +246,7 @@
       .catch(() => { toast('Sin conexión. Probá de nuevo.'); btn.disabled = false; });
   });
   document.addEventListener('click', (e) => {
+    document.querySelectorAll('details.c-local[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; });
     const li = e.target.closest('li[data-chk]');
     if (li && !e.target.closest('a, button, form')) {
       checks.has(li.dataset.chk) ? checks.delete(li.dataset.chk) : checks.add(li.dataset.chk);
@@ -442,7 +443,7 @@
   }
   $('start-btn').addEventListener('click', () => { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); loadBell(); start(); });
   readBoard();
-  if (vista === 'cocina') setVista('cocina'); else { const vb = $('vista-btn'); if (vb) vb.textContent = '🍳 Vista cocina'; }
+  if (vista === 'cocina') setVista('cocina');
 
   // Vista cocina con teclado (o un teclado numerico al lado de la pantalla): 1-9 marca esa comanda, 0 deshace la ultima
   document.addEventListener('keydown', (e) => {

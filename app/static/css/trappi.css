@@ -1,7 +1,6 @@
 /* Trappi — web de clientes
    Un solo sistema: colores y medidas en variables, componentes abajo. Mobile primero en los detalles,
    pero el layout base es de escritorio con cortes en 980px y 760px. */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 :root{
   --brand:#6C2BD9;--brand-600:#5A1FC0;--brand-700:#4A1AA0;--brand-50:#F5F1FE;--brand-100:#EAE2FD;--brand-200:#D6C7FB;
@@ -79,7 +78,7 @@ img{max-width:100%}
 
 /* ---------- inicio ---------- */
 .home-hero{position:relative;overflow:hidden;color:#fff;background:linear-gradient(135deg,#5B21C9 0%,#8B3FEA 60%,#A45CF5 100%);border-radius:0 0 28px 28px}
-.home-hero:after{content:'';position:absolute;right:-90px;top:-90px;width:340px;height:340px;border-radius:50%;background:rgba(255,255,255,.08);pointer-events:none}
+.home-hero:after{content:none}
 .home-hero .wrap{position:relative;z-index:1;padding-top:46px;padding-bottom:44px}
 .eyebrow{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:#EADFFF;margin-bottom:10px}
 .eyebrow .i{width:16px;height:16px}
@@ -910,3 +909,25 @@ body.on-store:not(.rubro-restaurante) .tabs a.on::after{background:var(--accent)
 .seo-faq summary{font-weight:700;cursor:pointer}.seo-faq p{margin:10px 0 0;line-height:1.6;color:var(--ink-2)}
 .seo-join{display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:32px 0 8px;padding:22px 24px;border-radius:18px;background:var(--brand-50)}
 .seo-join h2{font-size:20px;margin:0 0 6px}.seo-join p{margin:0;max-width:620px;line-height:1.55}
+
+/* ---------- inicio: la ciudad ahora (mapa de fondo, datos en vivo) ---------- */
+.hero-map{position:absolute;inset:0 0 0 50%;pointer-events:none}
+.hero-map svg{position:absolute;inset:0;width:100%;height:100%}
+.hm-pin{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#C8F560;box-shadow:0 0 0 3px rgba(91,33,201,.9)}
+.hm-pin b{position:absolute;left:16px;top:50%;transform:translateY(-50%);white-space:nowrap;background:#fff;color:var(--ink);font-size:12.5px;font-weight:700;padding:5px 10px;border-radius:999px;box-shadow:0 10px 24px -10px rgba(30,10,70,.6)}
+.hm-pin b small{color:var(--brand);font-weight:800;font-size:12px}
+.eyebrow .dot{width:8px;height:8px;border-radius:50%;background:#C8F560;box-shadow:0 0 0 4px rgba(200,245,96,.25)}
+.hero-live{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:14px;font-size:14px;color:#EADFFF}
+.hero-live span{display:inline-flex;align-items:center;gap:6px}.hero-live b{color:#fff}.hero-live .i{width:18px;height:18px}
+.hero-search:focus-within{box-shadow:0 0 0 3px #C8F560,0 14px 34px -16px rgba(0,0,0,.5)}
+.home-hero h1,.sec-head h2{text-wrap:balance}
+.sec-head h2 small{font-size:14px;font-weight:600;color:var(--muted);margin-left:8px;letter-spacing:0}
+.quick a{display:inline-flex;align-items:center;gap:6px;min-height:44px}.quick .i{width:18px;height:18px;color:var(--brand)}
+.later{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin-top:16px;padding:12px 16px;border:1px dashed var(--line);border-radius:var(--r-lg);background:#fff;color:var(--muted);font-size:14px}
+.later b{color:var(--ink)}.later .i{width:16px;height:16px;align-self:center}.later a{color:var(--ink);font-weight:600}
+.cat{overflow-wrap:normal;hyphens:manual}
+@media (max-width:760px){.hero-map{inset:0;opacity:.35}.hm-pin b{display:none}.sec-head h2 small{display:none}}
+/* guias: toques mas rapidos en el celular y respeto por "reducir movimiento" */
+a,button,input,select,textarea,label{touch-action:manipulation}
+html{-webkit-tap-highlight-color:rgba(108,43,217,.12)}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}

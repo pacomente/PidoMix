@@ -238,6 +238,16 @@ def last_incoming(db: Session, order: Order) -> dict[str, int]:
     return out
 
 
+def last_message_preview(db: Session, order: Order) -> dict | None:
+    """El ultimo mensaje que le mandaron al cadete (cliente o local), para mostrarlo en el viaje sin abrir el chat."""
+    m = db.scalar(select(OrderMessage).where(OrderMessage.order_id == order.id, OrderMessage.sender.in_(('customer', 'store')))
+                  .order_by(OrderMessage.id.desc()).limit(1))
+    if m is None:
+        return None
+    who = 'Local' if m.sender == 'store' else ((order.customer.first_name if order.customer else '') or 'Cliente')
+    return {'id': m.id, 'thread': m.thread, 'from': who, 'text': (m.text or '📷 Foto')[:140]}
+
+
 def message_json(m: OrderMessage, photo_url) -> dict:
     """photo_url: función photo_id -> URL para quien lo va a ver (cada uno tiene su ruta con su autenticación)."""
     return {'id': m.id, 'sender': m.sender, 'text': m.text, 'photo': photo_url(m.photo_id) if m.photo_id else None,

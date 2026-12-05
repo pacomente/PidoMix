@@ -14,7 +14,7 @@
     <label style="display:grid;gap:4px;font-size:13px;font-weight:600">Ciudad<select name="city_id"><option value="">Todas</option>{% for c in cities %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>
     <label style="display:grid;gap:4px;font-size:13px;font-weight:600">Teléfono<input name="phone" maxlength="40"></label>
     <label style="display:grid;gap:4px;font-size:13px;font-weight:600">Plan<select name="plan">{% for k, v in plans.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
-    <label style="display:grid;gap:4px;font-size:13px;font-weight:600">Email del responsable (usuario)<input name="owner_email" type="email" required></label>
+    <label style="display:grid;gap:4px;font-size:13px;font-weight:600">Email del responsable (usuario)<input name="owner_email" type="email" autocomplete="off" spellcheck="false" required></label>
     <label style="display:grid;gap:4px;font-size:13px;font-weight:600">Contraseña inicial (8+)<input name="owner_password" type="password" minlength="8" required autocomplete="new-password"></label>
   </div>
   <p class="muted-small">La empresa entra en /admin/login, carga su habilitación, sus tarifas y sus conductores. Recién aparece en la app cuando la aprobás acá.</p>

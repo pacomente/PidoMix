@@ -16,7 +16,7 @@ export function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; o
   const [showPay, setShowPay] = useState(false);
 
   useEffect(() => {
-    const anim = Animated.timing(bar, { toValue: 0, duration: offer.expires_in * 1000, easing: Easing.linear, useNativeDriver: false });
+    const anim = Animated.timing(bar, { toValue: 0, duration: offer.expires_in * 1000, easing: Easing.linear, useNativeDriver: true });  // la barra se achica con transform: corre en el hilo nativo y no se traba
     anim.start();
     const t = setInterval(() => setLeft(l => Math.max(0, l - 1)), 1000);
     return () => { clearInterval(t); anim.stop(); };
@@ -29,7 +29,7 @@ export function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; o
 
   return (
     <View style={st.card}>
-      <View style={st.timerTrack}><Animated.View style={[st.timerFill, urgent && { backgroundColor: c.danger }, { width: bar.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]} /></View>
+      <View style={st.timerTrack}><Animated.View style={[st.timerFill, urgent && { backgroundColor: c.danger }, { transform: [{ scaleX: bar }] }]} /></View>
       <View style={st.head}>
         <View style={[st.kindPill, offer.own_store && { backgroundColor: c.infoBg }, offer.batch && { backgroundColor: c.paidBg }]}>
           <Text style={st.kind}>{offer.batch ? `➕ Sumá otro pedido · ${offer.batch_count ?? 2} en el viaje` : offer.errand ? '📦 Mandado' : offer.own_store ? '🏪 Viaje de tu local' : '⚡ Viaje Trappi'}</Text>
@@ -91,7 +91,7 @@ export function OfferCard({ offer, onAccept, onReject, busy }: { offer: Offer; o
 const useSt = themed(c => ({
   card: { backgroundColor: c.card, borderRadius: radius.lg, padding: 18, paddingTop: 0, overflow: 'hidden', shadowColor: '#000', shadowOpacity: c.shadow + 0.1, shadowRadius: 20, shadowOffset: { width: 0, height: -4 }, elevation: 12 },
   timerTrack: { height: 6, marginHorizontal: -18, backgroundColor: c.line, marginBottom: 14 },
-  timerFill: { height: 6, backgroundColor: c.go },
+  timerFill: { height: 6, width: '100%', backgroundColor: c.go, transformOrigin: 'left' },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   kindPill: { backgroundColor: c.card2, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
   kind: { color: c.ink, fontWeight: '800', fontSize: 13.5 },

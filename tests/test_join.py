@@ -173,7 +173,7 @@ def test_se_arma_el_local_solo_y_el_superadmin_lo_publica(env):
     owner = TestClient(app)
     data = {**GOOD, "store_name": "Lomitería La Esquina", "email": "esquina@gmail.com", "owner_whatsapp": "291 400-9988"}
     page = owner.get("/sumate").text
-    assert "Tu acceso al panel" in page and "Crear mi local" in page
+    assert "Tus datos y tu acceso" in page and 'name="password"' in page and "Crear mi local" in page
     weak = owner.post("/sumate", data={**data, "password": "123", "password2": "123", "csrf_token": csrf(owner)})
     assert "8 caracteres" in weak.text
     diff = owner.post("/sumate", data={**data, "password": "Esquina-2026!", "password2": "otra-cosa1", "csrf_token": csrf(owner)})

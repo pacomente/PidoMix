@@ -4,11 +4,21 @@
 {% from 'public/_macros.html' import store_card, product_card, empty_state with context %}
 {% block content %}
 {% set CITY = city if city is defined and city else city_of(request) %}
-<section class="home-hero"><div class="wrap">
-  {% if CITY %}<p class="eyebrow">{{ icon('pin') }}{{ CITY.name }}{% if multi_city() %} <a href="/ciudades">Cambiar</a>{% endif %}</p>{% endif %}
-  <h1>Pedí a los comercios de {{ CITY.name if CITY else 'tu ciudad' }}</h1>
+<section class="home-hero">
+  {# la ciudad ahora: las calles de fondo y los locales abiertos en su lugar (de los repartidores solo se cuenta cuántos hay) #}
+  <div class="hero-map" aria-hidden="true">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none"><g transform="rotate(-14 50 50)" stroke="rgba(255,255,255,.13)" stroke-width=".35" fill="none">
+      {% for i in range(-4, 15) %}<path d="M-40 {{ i * 9 }}H140"/><path d="M{{ i * 9 }} -40V140"/>{% endfor %}</g>
+      <g stroke="rgba(255,255,255,.4)" stroke-width="1" fill="none" stroke-linecap="round"><path d="M8 108 L76 -8"/><path d="M18 -8 L108 70"/></g></svg>
+    {% for p in live.pins %}<span class="hm-pin{{ ' lbl' if loop.index <= 3 }}" style="left:{{ p.x }}%;top:{{ p.y }}%">{% if loop.index <= 3 %}<b>{{ p.store.name }} <small>{{ p.store.prep_minutes }}'</small></b>{% endif %}</span>{% endfor %}
+  </div>
+<div class="wrap">
+  {% if CITY %}<p class="eyebrow"><i class="dot"></i>{{ CITY.name }} · ahora{% if multi_city() %} <a href="/ciudades">Cambiar</a>{% endif %}</p>{% endif %}
+  {% set n = live.open|length %}
+  <h1>{% if n %}{{ n }} {{ 'local abierto' if n == 1 else 'locales abiertos' }} ahora en {{ CITY.name if CITY else 'tu ciudad' }}{% else %}Pedí a los comercios de {{ CITY.name if CITY else 'tu ciudad' }}{% endif %}</h1>
   <p class="lead">Comida, almacén, farmacia y más. Con envío a tu casa o para retirar en el local.</p>
-  <form class="hero-search" action="/buscar" role="search">{{ icon('search') }}<input name="q" placeholder="¿Qué querés pedir hoy?" aria-label="Buscar comercios o productos" autocomplete="off"><button class="btn">Buscar</button></form>
+  <form class="hero-search" action="/buscar" role="search">{{ icon('search') }}<input name="q" placeholder="Pizza, helado, farmacia…" aria-label="Buscar comercios o productos" autocomplete="off"><button class="btn">Buscar</button></form>
+  {% if live.couriers or live.avg %}<p class="hero-live">{% if live.couriers %}<span>{{ icon('bike') }}<b>{{ live.couriers }}</b> {{ 'repartidor conectado' if live.couriers == 1 else 'repartidores conectados' }}</span>{% endif %}{% if live.avg %}<span>{{ icon('clock') }}Preparan en <b>{{ live.avg }} min</b> en promedio</span>{% endif %}</p>{% endif %}
   {% if not loc %}<button type="button" class="hero-loc" data-loc-open>{{ icon('pin') }}<span><b>Elegí tu dirección</b> para ver qué comercios llegan y cuánto sale el envío</span></button>{% endif %}
   {% if store_categories %}<div class="hero-chips">{% for c in store_categories %}<a href="/tiendas?category_id={{ c.id }}">{{ c.name }}</a>{% endfor %}</div>{% endif %}
 </div></section>
@@ -18,7 +28,7 @@
     <div class="again-t"><small>Pedí de nuevo</small><b>{{ again.order.store.name }}</b><span>{{ again.summary }} · {{ again.order.total|money }}</span></div>
     <form method="post" action="/pedido/{{ again.order.id }}/repetir">{{ csrf_input() }}<input type="hidden" name="t" value="{{ again.token }}"><button class="btn">Repetir</button></form>
   </section>{% endif %}
-  <nav class="quick" aria-label="Filtros rápidos"><a href="/tiendas?sort=rapidos">⚡ Más rápidos</a><a href="/tiendas?promos=true">🏷 Promos</a><a href="/tiendas?gratis=true">🛵 Envío gratis</a><a href="/tiendas?sort=puntuados">⭐ Mejor puntuados</a></nav>
+  <nav class="quick" aria-label="Filtros rápidos"><a href="/tiendas?sort=rapidos">{{ icon('clock') }}Más rápidos</a><a href="/tiendas?promos=true">{{ icon('tag') }}Promos</a><a href="/tiendas?gratis=true">{{ icon('bike') }}Envío gratis</a><a href="/tiendas?sort=puntuados">{{ icon('star') }}Mejor puntuados</a></nav>
   {% if banners %}<div class="banners">{% for b in banners %}<div class="bn" style="{% if b.image_url %}background-image:url('{{ b.image_url|cdn('banner') }}'){% endif %}"><h3>{{ b.title or 'Descubrí Trappi' }}</h3>{% if b.subtitle %}<p>{{ b.subtitle }}</p>{% endif %}{% if b.link %}<div><a class="btn small" href="{{ b.link }}">{{ b.button_text or 'Ver más' }}</a></div>{% endif %}</div>{% endfor %}</div>{% endif %}
   {% if comeback.reminder or comeback.voucher %}<section class="comeback">
     {% if comeback.reminder %}<div class="cb-card"><span class="cb-ico">{{ icon('bag') }}</span><p>{{ comeback.reminder.text }}</p><a class="btn small" href="/tienda/{{ comeback.reminder.store_slug }}">Pedir de nuevo</a></div>{% endif %}
@@ -27,8 +37,15 @@
   {% if picks %}<section class="sec for-you"><div class="sec-head"><h2>Recomendado para vos</h2><a href="/cuenta#recomendaciones">¿Por qué?</a></div><div class="pgrid scroll-sm">{% for x in picks %}{{ product_card(x.product, x.reason) }}{% endfor %}</div></section>{% endif %}
   {% if categories %}<section class="sec"><div class="sec-head"><h2>¿Qué querés pedir?</h2></div><div class="cats">{% for c in categories %}<a class="cat" href="/categoria/{{ c.slug }}">{% set cv = visual(c.name, default='🍽️') %}<i style="{% if c.image_url %}background-image:url('{{ c.image_url|cdn('category') }}'){% endif %}" class="{{ '' if c.image_url else 'ph' }}">{% if not c.image_url %}<span aria-hidden="true">{{ cv.emoji }}</span>{% endif %}</i>{{ c.name }}</a>{% endfor %}</div></section>{% endif %}
   {% if promos %}<section class="sec"><div class="sec-head"><h2>Ofertas de hoy</h2></div><div class="pgrid scroll-sm">{% for p in promos %}{{ product_card(p) }}{% endfor %}</div></section>{% endif %}
+  {% if live.open %}
+  <section class="sec"><div class="sec-head"><h2>Abiertos ahora <small>primero los que tardan menos</small></h2><a href="/tiendas">Ver todos</a></div>
+    <div class="grid">{% for s in live.open %}{{ store_card(s, True, favorites, '/') }}{% endfor %}</div>
+    {% if live.later %}<p class="later">{{ icon('clock') }}<b>Abren más tarde</b><span>{% for x in live.later %}<a href="/tienda/{{ x.store.slug }}">{{ x.store.name }}</a> · {{ x.text|lower }}{{ '; ' if not loop.last }}{% endfor %}</span></p>{% endif %}
+  </section>
+  {% else %}
   <section class="sec"><div class="sec-head"><h2>Comercios {{ 'cerca tuyo' if loc else 'en ' ~ (CITY.name if CITY else 'tu zona') }}</h2><a href="/tiendas">Ver todos</a></div>
     <div class="grid">{% for s in stores %}{{ store_card(s, store_open(s), favorites, '/') }}{% else %}{% call empty_state('store', 'Todavía no hay comercios publicados', 'Muy pronto vas a encontrar acá los comercios de tu zona.') %}{% endcall %}{% endfor %}</div></section>
+  {% endif %}
   {% if products %}<section class="sec"><div class="sec-head"><h2>Lo más pedido</h2></div><div class="pgrid scroll-sm">{% for p in products %}{{ product_card(p) }}{% endfor %}</div></section>{% endif %}
   <div class="cta" id="sumate"><div><h2>¿Tenés un comercio?</h2><p>Sumate a Trappi: recibí pedidos online, organizá las entregas y seguí tus ventas desde un solo panel.</p>
     {% if not join.open %}<p class="cta-note">Por ahora no estamos sumando comercios nuevos. Volvé a consultar pronto.</p>{% endif %}</div>

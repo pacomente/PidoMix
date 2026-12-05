@@ -43,9 +43,15 @@ export default function HomeScreen() {
     [account?.id, account?.personalize, location?.lat, location?.lng, city]);
   // «Pedí de nuevo»: su último pedido entregado (de los últimos 90 días) con lo que sigue a la venta
   const refs = orders.slice(0, 10).map(o => ({ id: o.id, token: o.token }));
-  const again = useFetch(() => (refs.length ? api.orders(refs).then(r => r.orders.find(o => o.status === 'ENTREGADO'
-    && Date.now() - new Date(o.created_at).getTime() < 90 * 864e5 && o.items.some(i => i.available)) ?? null).catch(() => null) : Promise.resolve(null)),
+  // una sola consulta: el pedido en curso (arriba de todo) y el último entregado para «Pedí de nuevo»
+  const mine = useFetch(() => (refs.length ? api.orders(refs).then(r => ({
+    current: r.orders.find(o => !o.final && o.status !== 'CANCELADO') ?? null,
+    again: r.orders.find(o => o.status === 'ENTREGADO' && Date.now() - new Date(o.created_at).getTime() < 90 * 864e5 && o.items.some(i => i.available)) ?? null,
+  })).catch(() => ({ current: null, again: null })) : Promise.resolve({ current: null as Order | null, again: null as Order | null })),
     [refs.map(r => r.id).join(',')]);
+  const again = { data: mine.data?.again ?? null };
+  const current = mine.data?.current ?? null;
+  useFocusEffect(useCallback(() => { mine.reload(); }, [])); // eslint-disable-line react-hooks/exhaustive-deps
   const repeat = useRepeat();
   useFocusEffect(useCallback(() => { setStatusBarStyle('light'); return () => setStatusBarStyle('dark'); }, []));
 
@@ -94,15 +100,20 @@ export default function HomeScreen() {
               <Ionicons name="caret-down" size={14} color="#fff" />
             </View>
           </Pressable>
-          <Pressable onPress={() => router.navigate('/orders')} style={[st.hbtn, { backgroundColor: '#FFD43B' }]} accessibilityLabel="Mis pedidos y avisos"><Ill e="🔔" size={24} /></Pressable>
-          <Pressable onPress={() => router.push('/cart')} style={st.hbtn} accessibilityLabel={`Mi pedido, ${cartCount} productos`}>
-            <Ill e="🛒" size={24} />
+          <Pressable onPress={() => router.navigate('/orders')} style={st.hbtn} accessibilityRole="button" accessibilityLabel="Mis pedidos y avisos"><Ionicons name="notifications-outline" size={23} color="#fff" /></Pressable>
+          <Pressable onPress={() => router.push('/cart')} style={st.hbtn} accessibilityRole="button" accessibilityLabel={`Mi pedido, ${cartCount} productos`}>
+            <Ionicons name="cart-outline" size={24} color="#fff" />
             {cartCount > 0 && <View style={st.badge}><Text style={st.badgeText}>{cartCount}</Text></View>}
           </Pressable>
         </View>
         <Pressable style={st.search} onPress={() => router.navigate('/search')} accessibilityRole="search" accessibilityLabel="Buscar">
-          <Ill e="🔍" size={22} /><Text style={st.searchText}>¿Qué querés pedir hoy?</Text>
+          <Ionicons name="search" size={21} color={colors.muted} /><Text style={st.searchText}>Pizza, helado, farmacia…</Text>
         </Pressable>
+        {/* lo que pasa ahora en la ciudad: locales abiertos y repartidores conectados (solo cuántos, nunca dónde) */}
+        <View style={st.live}>
+          <View style={st.liveItem}><View style={st.liveDot} /><Text style={st.liveText}><Text style={st.liveB}>{stores.filter(s => s.is_open).length}</Text> {stores.filter(s => s.is_open).length === 1 ? 'local abierto' : 'locales abiertos'}</Text></View>
+          {!!data.live?.couriers && <View style={st.liveItem}><Ionicons name="bicycle" size={15} color="#fff" /><Text style={st.liveText}><Text style={st.liveB}>{data.live.couriers}</Text> {data.live.couriers === 1 ? 'repartidor' : 'repartidores'} en la calle</Text></View>}
+        </View>
         {!!data.cities?.length && data.city && (
           <View style={{ marginTop: 10, gap: 8 }}>
             <Pressable style={st.cityBtn} onPress={() => setPickCity(v => !v)} accessibilityLabel="Cambiar de ciudad">
@@ -121,6 +132,8 @@ export default function HomeScreen() {
           </View>
         )}
       </Grad>
+
+      {current && <CurrentOrder o={current} />}
 
       {/* rubros con ilustración: los más usados en grande */}
       <View style={st.rubros}>
@@ -277,6 +290,27 @@ function PromoCard({ p }: { p: Promo }) {
 }
 
 /** Su último pedido, para repetirlo en un toque. */
+const STAGE: Record<string, number> = { PENDIENTE: 0.12, CONFIRMADO: 0.3, PREPARANDO: 0.45, LISTO: 0.62, EN_CAMINO: 0.82 };
+
+/** El pedido en curso, arriba de todo: en qué está, quién lo lleva y una barra de avance. Tocarlo abre el seguimiento. */
+function CurrentOrder({ o }: { o: Order }) {
+  const title = o.status === 'EN_CAMINO' ? (o.courier ? `${o.courier.name.split(' ')[0]} está en camino` : 'Tu pedido está en camino')
+    : o.status === 'LISTO' ? (o.delivery_method === 'delivery' ? 'Tu pedido está listo, sale en un rato' : 'Tu pedido está listo para retirar')
+    : o.status === 'PENDIENTE' ? 'Esperando que el local lo acepte' : 'El local está preparando tu pedido';
+  return (
+    <Pressable onPress={() => router.push({ pathname: '/order/[id]', params: { id: String(o.id) } })} style={st.cur} accessibilityRole="button"
+      accessibilityLabel={`${title}. ${o.store.name}. Seguir pedido`}>
+      <Ill e={o.status === 'EN_CAMINO' ? '🛵' : o.status === 'LISTO' ? '🛍️' : '🍳'} size={40} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={st.curTitle} numberOfLines={2}>{title}</Text>
+        <Text style={st.curSub} numberOfLines={1}>{o.eta_text ? `${o.eta_text} · ` : ''}{o.store.name}</Text>
+        <View style={st.curBar}><View style={[st.curFill, { width: `${Math.round((STAGE[o.status] ?? 0.2) * 100)}%` }]} /></View>
+      </View>
+      <View style={st.curBtn}><Text style={st.curBtnText}>Seguir pedido</Text></View>
+    </Pressable>
+  );
+}
+
 function AgainCard({ o, store, onRepeat }: { o: Order; store?: Store; onRepeat: () => void }) {
   const items = o.items.map(i => `${i.quantity}× ${i.name}${i.grams ? ` (${weightLabel(i.grams)})` : ''}`).join(', ');
   const l = lookOf(store?.rubro, store?.emoji);
@@ -305,6 +339,18 @@ const st = StyleSheet.create({
   badgeText: { color: colors.ink, fontWeight: '900', fontSize: 11 },
   search: { marginTop: 14, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', borderRadius: 18, height: 54, paddingHorizontal: 16 },
   searchText: { color: colors.muted, fontSize: 16 },
+  live: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, columnGap: 16, marginTop: 12 },
+  liveItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#C8F560' },
+  liveText: { color: '#F1EBFF', fontSize: 13.5, fontWeight: '600' },
+  liveB: { color: '#fff', fontWeight: '800' },
+  cur: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 16, padding: 14, borderRadius: 20, backgroundColor: '#17112B' },
+  curTitle: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  curSub: { color: '#C9C1DD', fontSize: 13 },
+  curBar: { height: 5, borderRadius: 9, backgroundColor: 'rgba(255,255,255,.15)', marginTop: 6, overflow: 'hidden' },
+  curFill: { height: 5, borderRadius: 9, backgroundColor: '#C8F560' },
+  curBtn: { backgroundColor: colors.brand, borderRadius: 12, paddingHorizontal: 12, minHeight: 44, justifyContent: 'center' },
+  curBtnText: { color: '#fff', fontWeight: '800', fontSize: 13.5 },
   cityBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 99, backgroundColor: 'rgba(255,255,255,.18)' },
   cityText: { color: '#fff', fontWeight: '700', fontSize: 13 },
   cityList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

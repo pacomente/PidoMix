@@ -23,6 +23,7 @@ from ..services.formatting import visual
 from ..services.images import cdn
 from ..services.geo import coverage, parse_location
 from ..services import accounts, addresses, audit, cities, claims, deals, delivery_safety, errands, logistics, loyalty, menu3d, payments, plans, platform, push, online_promos, recommendations, referrals, retention, rubro_ui, schedule, search, stamps, tracking, weight
+from ..services.live_map import couriers_online
 from ..services.orders import eta_text, sequence
 from ..services.ratelimit import PersistentRateLimiter, client_ip, order_limiter
 from ..services.reviews import MAX_TEXT, public_name, rating_summary, refresh_store_rating
@@ -220,6 +221,7 @@ def home(lat: float | None = None, lng: float | None = None, city: str | None = 
         'stores': store_items,
         'city': city_json(here) if here else None,
         'cities': [city_json(c) for c in cities.all_cities(db)] if cities.multi(db) else [],  # para el selector (con una sola, vacio)
+        'live': {'couriers': couriers_online(db, here)},  # cuántos repartidores conectados (solo el número)
     }
 
 

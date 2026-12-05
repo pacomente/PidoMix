@@ -119,7 +119,7 @@ def test_opciones_aclaracion_y_comanda_en_cocina(env):
     # aparece en el tablero de Comandas, en la cocina, con la aclaración
     p = panel()
     board = p.get("/admin/comandas/board").text
-    assert "Pedido 23 · Juan" in board and "sin cebolla" in board and "🛍 Llevar" in board and "Listo para entregar" in board
+    assert "Pedido 23 · Juan" in board and "sin cebolla" in board and "Llevar" in board and "Listo para entregar" in board
     assert p.post(f"/admin/comandas/caja/{r['id']}", data={"status": "listo"}, headers={"X-Requested-With": "fetch"}).json()["ok"]
     assert "🙌 Entregado" in p.get("/admin/comandas/board").text
     assert p.post(f"/admin/comandas/caja/{r['id']}", data={"status": "entregado"}).json()["ok"]
@@ -239,7 +239,7 @@ def test_pedido_por_telefono(env):
         assert float(o.commission_rate) == 2 and "Aclaración: cortada al medio" in o.items[0].modifiers_text
         assert [e.status for e in o.events] == ["PENDIENTE", "CONFIRMADO"]
     board = panel().get("/admin/comandas/board").text
-    assert f"#{out['id']}" in board and "Marta" in board and "📞 Teléfono" in board
+    assert f"#{out['id']}" in board and "Marta" in board and "Teléfono" in board
     # retiro en el local: sin envío; con zonas por km hay que elegir la zona
     r = c.post("/api/pos/v1/phone-orders", headers=h, json={**body, "client_uuid": str(uuid.uuid4()), "delivery_method": "retiro", "address": ""}).json()
     assert r["shipping"] == 0

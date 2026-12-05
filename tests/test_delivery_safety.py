@@ -296,3 +296,18 @@ def test_chat_solo_con_la_app_del_cadete_que_lo_lee(env):
         assert delivery_safety.last_incoming(db, db.get(Order, oid)) == {"cliente": r.json()["message"]["id"], "local": 0}
     trip = env.get("/api/courier/v1/me", headers=with_chat).json()["trip"]
     assert trip["chat"] is True and set(trip["chat_last"]) == {"cliente", "local"}
+
+
+def test_el_cadete_ve_el_ultimo_mensaje_sin_abrir_el_chat(env):
+    oid, tok = new_order()
+    h = courier(env)
+    env.get("/api/courier/v1/me", headers=h)
+    assert env.post(f"/api/v1/orders/{oid}/chat", json={"t": tok, "text": "Timbre 2B, el portón negro"}).status_code == 200
+    from app.db import SessionLocal
+    from app.models import Order
+    from app.routers.courier_api import trip_json
+    from app.models import Courier
+    with SessionLocal() as db:
+        o = db.get(Order, oid); c = db.get(Courier, o.courier_id)
+        t = trip_json(db, o, c)
+    assert t["chat_preview"]["from"] == "Ana" and t["chat_preview"]["text"] == "Timbre 2B, el portón negro" and t["chat_preview"]["thread"] == "cliente"

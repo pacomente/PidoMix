@@ -21,7 +21,9 @@ try { var v = JSON.parse(localStorage.getItem('comandas_vista') || '""'), z = JS
   <div class="c-store" id="store-box">
     {% if store %}
       {% set open = store_is_open(store) %}
-      <div class="c-store-name"><b>{{ store.name }}</b><span class="c-state {{ 'on' if open else 'off' }}">{{ 'Recibiendo pedidos' if open else 'Cerrado: no entran pedidos' }}</span></div>
+      {# los controles del local van en un menú: la barra queda en una sola línea (se cierra solo después de cada cambio) #}
+      <details class="c-local"><summary aria-label="Opciones del local"><span class="c-store-name"><b>{{ store.name }}</b><span class="c-state {{ 'on' if open else 'off' }}">{{ 'Recibiendo pedidos' if open else 'Cerrado: no entran pedidos' }}</span></span><span class="c-local-caret" aria-hidden="true">▾</span></summary>
+      <div class="c-local-menu">
       {% if store.status.value != 'INACTIVA' %}
       <form method="post" action="/admin/stores/{{ store.id }}/open-close" class="js-store">{{ csrf_input() }}<input type="hidden" name="back" value="/admin/comandas"><button class="c-btn small {{ 'ghost' if store.status.value == 'ACTIVA' else 'accept' }}">{{ 'Cerrar local' if store.status.value == 'ACTIVA' else 'Abrir local' }}</button></form>
       {% endif %}
@@ -34,17 +36,19 @@ try { var v = JSON.parse(localStorage.getItem('comandas_vista') || '""'), z = JS
       <button type="button" class="c-btn small ghost" id="stock-btn" title="Marcar productos agotados">Agotados</button>
       {% if mode != 'normal' %}<span class="c-busy-note">{% if mode == 'pause' %}Pausado hasta las {{ to_local(store.paused_until).strftime('%H:%M') }}: no entran pedidos nuevos{% else %}Los clientes ven {{ store.prep_minutes }}–{{ store.prep_minutes + 10 }} min y «Mucha demanda» hasta las {{ to_local(store.busy_until).strftime('%H:%M') }}{% endif %}</span>{% endif %}
       {% endif %}
+      </div></details>
+      {% if store.status.value == 'ACTIVA' and mode != 'normal' %}<span class="c-mode-pill">{{ 'Pausado' if mode == 'pause' else '+' ~ mode ~ ' min' }}</span>{% endif %}
     {% else %}<div class="c-store-name"><b>Todas las tiendas</b><span class="c-state on">Vista de la plataforma</span></div>{% endif %}
   </div>
-  <div class="c-alert" id="alert" hidden><span id="alert-text">Pedido nuevo</span><button class="c-btn small" id="mute" title="Silenciar la alarma 2 minutos">🔇 2 min</button></div>
+  <div class="c-alert" id="alert" hidden><span id="alert-text">Pedido nuevo</span><button class="c-btn small" id="mute" title="Silenciar la alarma 2 minutos">Silenciar 2 min</button></div>
   <div class="c-tools">
     <span class="c-clock" id="clock" aria-label="Hora actual"></span>
     <span class="c-live" id="live" title="Conectado: los pedidos llegan solos">En vivo</span>
-    <button class="c-btn small ghost" id="vista-btn" type="button" title="Cambiar entre la vista del mostrador (columnas) y la de cocina (comandas en fila)">🍳 Vista cocina</button>
+    <span class="c-seg" role="group" aria-label="Vista"><button type="button" class="on" data-vista="mostrador" title="Columnas: nuevos, en cocina y listos">Mostrador</button><button type="button" data-vista="cocina" title="Comandas en fila, para la cocina">Cocina</button></span>
     <span class="c-zoom" role="group" aria-label="Tamaño de letra"><button class="c-btn small ghost" type="button" data-zoom="-1" aria-label="Letra más chica">A−</button><button class="c-btn small ghost" type="button" data-zoom="1" aria-label="Letra más grande">A+</button></span>
-    <button class="c-btn small ghost icon" id="full-btn" type="button" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>
+    <button class="c-btn small ghost icon" id="full-btn" type="button" title="Pantalla completa" aria-label="Pantalla completa"><svg class="c-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <button class="c-btn small ghost" id="install" hidden>⬇ Instalar</button>
-    <button class="c-btn small ghost icon" id="settings-btn" aria-expanded="false" aria-controls="settings" title="Ajustes">⚙</button>
+    <button class="c-btn small ghost icon" id="settings-btn" aria-expanded="false" aria-controls="settings" title="Ajustes" aria-label="Ajustes"><svg class="c-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
 </header>
 
