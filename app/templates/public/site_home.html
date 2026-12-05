@@ -67,7 +67,7 @@
       {% for z in cities %}<div class="pin" style="left:{{ '%.1f'|format(z.x) }}%;top:{{ '%.1f'|format(z.y) }}%"><i></i><b>{{ z.city.name }}{% if z.stores %} · {{ z.stores }} {{ 'local' if z.stores == 1 else 'locales' }}{% endif %}</b></div>{% endfor %}
     </div>
     <div class="mapcity">
-      {% for z in cities %}<a class="mc rv d{{ loop.index0 % 4 + 1 }}" href="{{ shop }}/ciudad/{{ z.city.slug }}"><div class="dot"><img src="/static/ill/round-pushpin.svg" alt=""></div><div><b>{{ z.city.name }}</b><small>{{ z.city.province or '' }}{% if z.stores %}{{ ' · ' if z.city.province }}{{ z.stores }} {{ 'local' if z.stores == 1 else 'locales' }}{% endif %}</small></div><span class="t">Activa</span></a>{% endfor %}
+      {% for z in cities %}<a class="mc rv d{{ loop.index0 % 4 + 1 }}" href="{{ shop }}/delivery/{{ z.city.slug }}"><div class="dot"><img src="/static/ill/round-pushpin.svg" alt=""></div><div><b>{{ z.city.name }}</b><small>{{ z.city.province or '' }}{% if z.stores %}{{ ' · ' if z.city.province }}{{ z.stores }} {{ 'local' if z.stores == 1 else 'locales' }}{% endif %}</small></div><span class="t">Activa</span></a>{% endfor %}
       {% if wa %}<a class="btn pri" style="margin-top:auto" href="{{ wa }}" target="_blank" rel="noopener">¿Tu ciudad no está? Avisanos →</a>{% endif %}
     </div>
   </div>{% endif %}
