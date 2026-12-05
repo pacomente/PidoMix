@@ -1,3 +1,4 @@
+{% macro ic(n) %}<svg class="k-i" viewBox="0 0 24 24" aria-hidden="true">{% if n == 'moto' %}<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M9 17h6l2-6h-4M6 14l3-5h3"/>{% elif n == 'bag' %}<path d="M5 7h14l-1 13H6z"/><path d="M9 7a3 3 0 0 1 6 0"/>{% elif n == 'table' %}<path d="M3 10h18M6 10v9M18 10v9M8 6h8"/>{% elif n == 'pin' %}<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>{% elif n == 'cash' %}<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>{% elif n == 'card' %}<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/>{% elif n == 'bank' %}<path d="M3 10h18L12 4zM5 10v8M9 10v8M15 10v8M19 10v8M3 20h18"/>{% elif n == 'check' %}<path d="m5 12 5 5 9-10"/>{% elif n == 'print' %}<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>{% elif n == 'chat' %}<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>{% elif n == 'phone' %}<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>{% elif n == 'wa' %}<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9 9.5c.5 2 2 3.6 4 4.3"/>{% endif %}</svg>{% endmacro %}
 {% macro money(v) %}${{ '{:,.0f}'.format(v).replace(',', '.') }}{% endmacro %}
 {% macro status_form(o, status, label, cls='', confirm_text='') %}
 <form method="post" action="/admin/orders/{{ o.id }}/status" class="js-status" data-status="{{ status }}" data-order="{{ o.id }}"{% if confirm_text %} data-confirm="{{ confirm_text }}"{% endif %}>{{ csrf_input() }}<input type="hidden" name="status" value="{{ status }}"><input type="hidden" name="back" value="/admin/comandas"><button class="k-btn {{ cls }}">{{ label }}</button></form>
@@ -15,8 +16,8 @@
 <article class="k-card col-{{ column }} st-{{ o.status.value|lower }} {{ left_cls }}" data-created="{{ o.created_at.isoformat() }}Z" data-limit="{{ limit }}"{% if o.scheduled_for %} data-due="{{ o.scheduled_for.isoformat() }}Z"{% elif column != 'nuevos' %} data-ready="{{ ready_at(o).isoformat() }}Z"{% endif %}{% set listo = since(o, 'LISTO') if o.status.value == 'LISTO' else none %}{% if listo %} data-listo="{{ listo.isoformat() }}Z"{% endif %}>
   <header class="k-head">
     <span class="k-num">#{{ o.id }}</span>
-    <span class="k-type {{ o.delivery_method }}">{{ '🛵 Delivery' if o.delivery_method == 'delivery' else ('🍽 ' ~ o.table_name if o.table_name else '🛍 Retira') }}</span>
-    {% set ob = origin_badge(o) %}{% if not o.table_name %}<span class="k-origin o-{{ o.origin or 'web' }}" title="Entró por {{ ob[1] }}">{{ ob[0] }} {{ ob[1] }}</span>{% endif %}
+    <span class="k-type {{ o.delivery_method }}">{% if o.delivery_method == 'delivery' %}{{ ic('moto') }}Delivery{% elif o.table_name %}{{ ic('table') }}{{ o.table_name }}{% else %}{{ ic('bag') }}Retira{% endif %}</span>
+    {% set ob = origin_badge(o) %}{% if not o.table_name %}<span class="k-origin o-{{ o.origin or 'web' }}" title="Entró por {{ ob[1] }}">{% if o.origin == 'caja' %}{{ ic('phone') }}{% elif o.origin == 'whatsapp' %}{{ ic('wa') }}{% endif %}{{ ob[1] }}</span>{% endif %}
     {% if o.scheduled_for %}<span class="k-timer" title="Programado para las {{ to_local(o.scheduled_for).strftime('%H:%M') }} · empezalo {{ limit }} min antes">{% set left = minutes_until(o.scheduled_for) %}<small>{{ 'faltan' if left >= 0 else 'pasó' }}</small><b>{{ left|abs }}</b><small>min</small></span>
     {% else %}<span class="k-timer" title="Entró a las {{ to_local(o.created_at).strftime('%H:%M') }} · estimado {{ limit }} min"><b>{{ minutes_since(o.created_at) }}</b><small>min</small><em class="k-due"></em></span>{% endif %}
   </header>
@@ -26,13 +27,13 @@
       {% if o.call_if_missing %}<li class="k-call">📞 Si falta algo, llamar al cliente</li>{% endif %}
     </ul>
     <div class="k-who">{{ o.customer.first_name if o.customer else 'Cliente' }} {{ o.customer.last_name if o.customer else '' }}{% if column != 'nuevos' %} <span class="k-stage">{{ o.status.value|human }}</span>{% endif %}</div>
-    {% if o.delivery_method == 'delivery' and o.address %}<div class="k-addr">📍 {% if o.lat is not none %}<a href="https://www.google.com/maps/search/?api=1&query={{ o.lat }},{{ o.lng }}" target="_blank" rel="noopener">{{ o.address }}</a>{% else %}{{ o.address }}{% endif %}{% if o.reference %} · {{ o.reference }}{% endif %}{% if o.distance_km is not none %} · {{ '%.1f'|format(o.distance_km)|replace('.', ',') }} km{% endif %}</div>{% endif %}
+    {% if o.delivery_method == 'delivery' and o.address %}<div class="k-addr">{{ ic('pin') }}{% if o.lat is not none %}<a href="https://www.google.com/maps/search/?api=1&query={{ o.lat }},{{ o.lng }}" target="_blank" rel="noopener">{{ o.address }}</a>{% else %}{{ o.address }}{% endif %}{% if o.reference %} · {{ o.reference }}{% endif %}{% if o.distance_km is not none %} · {{ '%.1f'|format(o.distance_km)|replace('.', ',') }} km{% endif %}</div>{% endif %}
     {% if user.role.value == 'SUPERADMIN' %}<div class="k-addr">🏪 {{ o.store.name }}</div>{% endif %}
     {% if o.scheduled_for %}<div class="k-sched">🕒 <b>Programado para las {{ to_local(o.scheduled_for).strftime('%H:%M') }}</b>{% if to_local(o.scheduled_for).date() != to_local(o.created_at).date() %} del {{ to_local(o.scheduled_for).strftime('%d/%m') }}{% endif %} · tenelo listo para esa hora</div>{% endif %}
     {% if o.notes %}<div class="k-note {{ 'allergy' if has_allergy(o.notes) }}">{{ '⚠️' if has_allergy(o.notes) else '💬' }} {{ o.notes }}</div>{% endif %}
     {% set paid = payments.is_paid(o) %}{% set ch = payments.change_for(o) %}
     <div class="k-pay {{ 'paid' if paid else ('transfer' if o.payment_method == 'transferencia' else 'cash') }}">
-      <span>{% if paid %}✓ <b>Pagado</b> · {{ payments.method_label(o) }}{% elif o.payment_method == 'mercadopago' %}💳 <b>{{ payments.status_text(o) }}</b>{% elif o.payment_method == 'transferencia' %}🏦 <b>Transferencia</b> sin confirmar{% else %}💵 <b>Efectivo</b>{% if o.cash_with %} · paga con {{ money(o.cash_with) }}{% if ch %} (vuelto {{ money(ch) }}){% endif %}{% endif %}{% endif %}</span>
+      <span>{% if paid %}{{ ic('check') }}<b>Pagado</b> · {{ payments.method_label(o) }}{% elif o.payment_method == 'mercadopago' %}{{ ic('card') }}<b>{{ payments.status_text(o) }}</b>{% elif o.payment_method == 'transferencia' %}{{ ic('bank') }}<b>Transferencia</b> sin confirmar{% else %}{{ ic('cash') }}<b>Efectivo</b>{% if o.cash_with %} · paga con {{ money(o.cash_with) }}{% if ch %} (vuelto {{ money(ch) }}){% endif %}{% endif %}{% endif %}</span>
       {% if o.payment_method != 'mercadopago' and o.pickup_paid is none %}<form method="post" action="/admin/orders/{{ o.id }}/paid" class="js-status"{% if paid %} data-confirm="¿Marcar el pedido #{{ o.id }} como NO pagado? El repartidor le va a cobrar al cliente."{% endif %}>{{ csrf_input() }}<input type="hidden" name="paid" value="{{ '0' if paid else '1' }}"><button class="k-link">{{ 'Desmarcar' if paid else ('Confirmar transferencia' if o.payment_method == 'transferencia' else 'Ya pagó') }}</button></form>{% endif %}
     </div>
     {% set pk = pickup_info(o) %}{% if pk and (pk.fleet or pk.code) %}
@@ -43,7 +44,7 @@
     {% if o.delivery_method == 'delivery' and column != 'nuevos' %}{% set opts = courier_options.get(o.id, []) %}{% set off = offers.get(o.id) %}
     <div class="k-courier {{ 'has' if o.courier else ('searching' if off else 'none') }}">
       {% if o.courier %}
-        <span>🛵 <b>{{ o.courier.name }}</b> · {{ 'en camino al cliente' if o.status.value == 'EN_CAMINO' else 'va a retirar' }}</span>
+        <span>{{ ic('moto') }}<b>{{ o.courier.name }}</b> · {{ 'en camino al cliente' if o.status.value == 'EN_CAMINO' else 'va a retirar' }}</span>
         {% if o.status.value != 'EN_CAMINO' %}<form method="post" action="/admin/orders/{{ o.id }}/courier" class="js-status" data-confirm="¿Sacarle el pedido #{{ o.id }} a {{ o.courier.name }}? Se le va a ofrecer a otro repartidor.">{{ csrf_input() }}<input type="hidden" name="courier_id" value=""><button class="k-link">Cambiar</button></form>{% endif %}
       {% else %}
         <span>{% if off %}<i class="k-pulse"></i>Ofreciendo a <b>{{ off.courier.name }}</b>…{% else %}⚠ Sin repartidor{% endif %}</span>
@@ -87,9 +88,9 @@
         {% set by_fleet = nxt and nxt[0] in ('EN_CAMINO', 'ENTREGADO') and o.courier and o.courier.store_id is none and plans.fleet_security(o) and user.role.value != 'SUPERADMIN' %}
         {% if by_fleet %}<span class="k-wait">{{ '🔐 Cuando te pague, dictale el código de retiro al cadete' if nxt[0] == 'EN_CAMINO' else '🛵 Lo entrega el cadete con el PIN del cliente' }}</span>
         {% elif nxt %}{{ status_form(o, nxt[0], nxt[1], 'next') }}{% endif %}
-        <button type="button" class="k-btn icon" data-print="{{ o.id }}" title="Imprimir ticket" aria-label="Imprimir ticket del pedido #{{ o.id }}">🖨</button>
-        {% if o.courier_id and o.delivery_method == 'delivery' %}<button type="button" class="k-btn icon k-chat" data-chat="{{ o.id }}" data-last="{{ chats.get(o.id, 0) }}" data-courier="{{ o.courier.name if o.courier else '' }}" title="Chat con el cadete" aria-label="Chat con el cadete del pedido #{{ o.id }}">🛵<i class="k-dot" hidden></i></button>{% endif %}
-        {% set msg = customer_message(o) %}{% if o.customer and wa_link(o.customer.phone) %}<a class="k-btn icon" target="_blank" rel="noopener" href="{{ wa_link(o.customer.phone, msg) }}" title="Avisarle al cliente por WhatsApp" aria-label="WhatsApp al cliente del pedido #{{ o.id }}">💬</a>{% endif %}
+        <button type="button" class="k-btn icon" data-print="{{ o.id }}" title="Imprimir ticket" aria-label="Imprimir ticket del pedido #{{ o.id }}">{{ ic('print') }}</button>
+        {% if o.courier_id and o.delivery_method == 'delivery' %}<button type="button" class="k-btn icon k-chat" data-chat="{{ o.id }}" data-last="{{ chats.get(o.id, 0) }}" data-courier="{{ o.courier.name if o.courier else '' }}" title="Chat con el cadete" aria-label="Chat con el cadete del pedido #{{ o.id }}">{{ ic('chat') }}<i class="k-dot" hidden></i></button>{% endif %}
+        {% set msg = customer_message(o) %}{% if o.customer and wa_link(o.customer.phone) %}<a class="k-btn icon" target="_blank" rel="noopener" href="{{ wa_link(o.customer.phone, msg) }}" title="Avisarle al cliente por WhatsApp" aria-label="WhatsApp al cliente del pedido #{{ o.id }}">{{ ic('wa') }}</a>{% endif %}
       </div>
     {% endif %}
   </footer>
@@ -101,7 +102,7 @@
 <article class="k-card k-counter col-{{ column }}" data-created="{{ v.sold_at.isoformat() }}Z" data-limit="20">
   <header class="k-head">
     <span class="k-num">{{ pos.call_label(v) }}</span>
-    <span class="k-type counter" title="Venta del mostrador (Trappi Caja)">{{ '🍽 Acá' if v.service == 'aca' else '🛍 Llevar' if v.service == 'llevar' else '🧾 Mostrador' }}</span>
+    <span class="k-type counter" title="Venta del mostrador (Trappi Caja)">{% if v.service == 'aca' %}{{ ic('table') }}Acá{% elif v.service == 'llevar' %}{{ ic('bag') }}Llevar{% else %}{{ ic('bag') }}Mostrador{% endif %}</span>
     <span class="k-timer" title="Se cobró a las {{ to_local(v.sold_at).strftime('%H:%M') }}"><b>{{ minutes_since(v.sold_at) }}</b><small>min</small><em class="k-due"></em></span>
   </header>
   <div class="k-body">
@@ -124,7 +125,7 @@
 <article class="k-card k-counter k-table col-{{ column }}" data-created="{{ t.sent_at.isoformat() }}Z" data-limit="20">
   <header class="k-head">
     <span class="k-num">{{ t.label }}</span>
-    <span class="k-type counter" title="Tanda de una mesa (Trappi Caja)">🍽 Mesa</span>
+    <span class="k-type counter" title="Tanda de una mesa (Trappi Caja)">{{ ic('table') }}Mesa</span>
     <span class="k-timer" title="Se mandó a las {{ to_local(t.sent_at).strftime('%H:%M') }}"><b>{{ minutes_since(t.sent_at) }}</b><small>min</small><em class="k-due"></em></span>
   </header>
   <div class="k-body">
@@ -162,12 +163,12 @@
       {% if not col.orders and not col.counter and not col.tickets and not col.on_way %}{% set e = empty[col.key] %}<div class="k-empty"><span>{{ e[0] }}</span><b>{{ e[1] }}</b><small>{{ e[2] }}</small></div>{% endif %}
     </div>
     {% if col.on_way %}<div class="k-onway" aria-label="En camino">
-      <b class="k-onway-t">🛵 En camino · {{ col.on_way|length }}</b>
+      <b class="k-onway-t">{{ ic('moto') }}En camino · {{ col.on_way|length }}</b>
       {% for o in col.on_way %}{% set failed = o.delivery_failed_at or o.pickup_paid is not none %}
       {% if failed %}{{ card(o, col.key) }}{% else %}
       <div class="k-onway-row" data-created="{{ o.created_at.isoformat() }}Z"><b>#{{ o.id }}</b><span>{{ o.courier.name if o.courier else 'Cadete' }}</span><small>{{ (o.customer.first_name if o.customer else '') }}{% if o.address %} · {{ o.address }}{% endif %}</small>
         <em title="Salió del local">{% set out = since(o, 'EN_CAMINO') %}{{ minutes_since(out) if out else '—' }}'</em>
-        {% if o.courier_id and o.delivery_method == 'delivery' %}<button type="button" class="k-btn icon k-chat" data-chat="{{ o.id }}" data-last="{{ chats.get(o.id, 0) }}" data-courier="{{ o.courier.name if o.courier else '' }}" title="Chat con el cadete" aria-label="Chat con el cadete del pedido #{{ o.id }}">🛵<i class="k-dot" hidden></i></button>{% endif %}
+        {% if o.courier_id and o.delivery_method == 'delivery' %}<button type="button" class="k-btn icon k-chat" data-chat="{{ o.id }}" data-last="{{ chats.get(o.id, 0) }}" data-courier="{{ o.courier.name if o.courier else '' }}" title="Chat con el cadete" aria-label="Chat con el cadete del pedido #{{ o.id }}">{{ ic('chat') }}<i class="k-dot" hidden></i></button>{% endif %}
       </div>{% endif %}{% endfor %}
     </div>{% endif %}
   </section>

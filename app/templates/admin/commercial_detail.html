@@ -142,7 +142,7 @@
     <form method="post" action="/admin/comercios/{{ s.id }}/datos" class="panel-body">{{ csrf_input() }}
       <div class="field-grid">
         <label class="field"><span>Propietario</span><input name="owner_name" maxlength="160" value="{{ s.owner_name or '' }}"></label>
-        <label class="field"><span>Email de contacto</span><input name="contact_email" type="email" maxlength="255" value="{{ s.contact_email or '' }}"></label>
+        <label class="field"><span>Email de contacto</span><input name="contact_email" type="email" autocomplete="off" spellcheck="false" maxlength="255" value="{{ s.contact_email or '' }}"></label>
         <label class="field"><span>Teléfono</span><input name="phone" maxlength="40" value="{{ s.phone or '' }}"></label>
         <label class="field"><span>WhatsApp</span><input name="whatsapp" maxlength="40" value="{{ s.whatsapp or '' }}"></label>
         <label class="field"><span>Próximo vencimiento</span><input name="next_due_date" type="date" value="{{ s.next_due_date.isoformat() if s.next_due_date else '' }}"></label>

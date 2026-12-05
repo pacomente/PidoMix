@@ -433,9 +433,47 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
         signup = {'checklist': self_signup.checklist(db, my_store), 'requested': bool(app_row and app_row.status == 'lista'),
                   'welcome': request.query_params.get('bienvenido') == '1', 'error': request.session.pop('signup_error', None)}
     share_url = f"{(settings.public_base_url or 'https://trappi.com.ar').rstrip('/')}/tienda/{my_store.slug}" if my_store else None
+    # mismo dia de la semana pasada, hasta esta misma hora: para comparar las ventas de hoy
+    last_week = db.scalar(select(func.coalesce(func.sum(Order.total), 0)).where(
+        Order.created_at >= today - timedelta(days=7), Order.created_at < datetime.utcnow() - timedelta(days=7), valid, *of)) or 0
+    stats['vs_last_week'] = round((Decimal(today_revenue) - Decimal(last_week)) * 100 / Decimal(last_week)) if last_week else None
     return templates.TemplateResponse(request, 'admin/dashboard.html', {'user': u, 's': stats, 'top': top, 'recent': recent, 'my_store': my_store, 'week': week_series, 'share_url': share_url,
                                                                         'week_total': sum(week.values()), 'hour': local_now().hour, 'losses': losses, 'todo': todo,
-                                                                        'signup': signup})
+                                                                        'signup': signup, 'live': _live_stages(db, of, today)})
+
+
+LIVE_STAGES = (('pendiente', 'Para aceptar', (OrderStatus.PENDIENTE,)), ('cocina', 'En cocina', (OrderStatus.CONFIRMADO, OrderStatus.PREPARANDO)),
+               ('listo', 'Listos para entregar', (OrderStatus.LISTO,)), ('camino', 'En camino', (OrderStatus.EN_CAMINO,)))
+
+
+def _live_stages(db: Session, of, today) -> dict:
+    """«Ahora en tu local»: los pedidos abiertos por etapa (hasta 3 por etapa, del mas viejo al mas nuevo)
+    y el tiempo de preparacion de hoy (de aceptado a listo)."""
+    from ..services.orders import ready_at
+    now = datetime.utcnow()
+    orders = db.scalars(select(Order).options(joinedload(Order.customer), joinedload(Order.courier), joinedload(Order.store), selectinload(Order.events))
+                        .where(*of, Order.status.in_([st for _, _, sts in LIVE_STAGES for st in sts])).order_by(Order.created_at).limit(200)).all()
+    stages = []
+    for key, title, sts in LIVE_STAGES:
+        rows = []
+        mine = [o for o in orders if o.status in sts]
+        for o in mine[:3]:
+            if key == 'pendiente':
+                hint, late = f"hace {minutes_since(o.created_at)}'", minutes_since(o.created_at) >= 3
+            elif key == 'cocina':
+                left = int((ready_at(o) - now).total_seconds() // 60)
+                hint, late = (f"faltan {left}'" if left >= 0 else f"+{-left}' tarde"), left < 0
+            elif key == 'listo':
+                done = max((e.created_at for e in o.events if e.status == 'LISTO'), default=None)
+                hint, late = (f"listo hace {minutes_since(done)}'" if done else 'listo'), False
+            else:
+                hint, late = (o.courier.name.split()[0] if o.courier else 'en camino'), False
+            rows.append({'id': o.id, 'who': o.customer.first_name if o.customer else 'Cliente', 'hint': hint, 'late': late, 'total': o.total})
+        stages.append({'key': key, 'title': title, 'count': len(mine), 'rows': rows})
+    prep = [(max(e.created_at for e in o.events if e.status == 'LISTO') - o.confirmed_at).total_seconds() / 60
+            for o in db.scalars(select(Order).options(selectinload(Order.events)).where(*of, Order.created_at >= today, Order.confirmed_at.is_not(None))).all()
+            if any(e.status == 'LISTO' for e in o.events)]
+    return {'stages': stages, 'total': len(orders), 'prep': round(sum(prep) / len(prep)) if prep else None}
 
 
 @router.get('/stores', response_class=HTMLResponse)

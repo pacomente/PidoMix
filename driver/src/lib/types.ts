@@ -127,6 +127,8 @@ export type Trip = {
   chat?: boolean;
   /** id del último mensaje que le mandaron en cada chat (para marcar "mensaje nuevo") */
   chat_last?: { cliente: number; local: number };
+  /** el último mensaje que le mandaron (cliente o local), para verlo sin abrir el chat */
+  chat_preview?: { id: number; thread: ChatThread; from: string; text: string } | null;
 };
 
 export type TripPayment = {

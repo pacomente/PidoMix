@@ -14,7 +14,7 @@ export function RideOfferCard({ offer, onAccept, onReject, busy }: { offer: Ride
   const [bar] = useState(() => new Animated.Value(offer.expires_in / Math.max(1, offer.seconds)));
 
   useEffect(() => {
-    const anim = Animated.timing(bar, { toValue: 0, duration: offer.expires_in * 1000, easing: Easing.linear, useNativeDriver: false });
+    const anim = Animated.timing(bar, { toValue: 0, duration: offer.expires_in * 1000, easing: Easing.linear, useNativeDriver: true });  // la barra se achica con transform: corre en el hilo nativo y no se traba
     anim.start();
     const t = setInterval(() => setLeft(l => Math.max(0, l - 1)), 1000);
     return () => { clearInterval(t); anim.stop(); };
@@ -24,7 +24,7 @@ export function RideOfferCard({ offer, onAccept, onReject, busy }: { offer: Ride
   const total = (offer.to_pickup_km ?? 0) + offer.trip_km;
   return (
     <View style={st.card}>
-      <View style={st.timerTrack}><Animated.View style={[st.timerFill, urgent && { backgroundColor: c.danger }, { width: bar.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]} /></View>
+      <View style={st.timerTrack}><Animated.View style={[st.timerFill, urgent && { backgroundColor: c.danger }, { transform: [{ scaleX: bar }] }]} /></View>
       <View style={st.head}>
         <View style={st.kindPill}><Ionicons name={offer.vehicle === 'moto' ? 'bicycle' : 'car'} size={15} color={c.ink} /><Text style={st.kind}>Viaje · {offer.company}</Text></View>
         <Text style={st.muted}>1 pasajero</Text>
@@ -60,7 +60,7 @@ export function RideOfferCard({ offer, onAccept, onReject, busy }: { offer: Ride
 const useSt = themed(c => ({
   card: { backgroundColor: c.card, borderRadius: radius.lg, padding: 18, paddingTop: 0, overflow: 'hidden', shadowColor: '#000', shadowOpacity: c.shadow + 0.1, shadowRadius: 20, shadowOffset: { width: 0, height: -4 }, elevation: 12 },
   timerTrack: { height: 6, marginHorizontal: -18, backgroundColor: c.line, marginBottom: 14 },
-  timerFill: { height: 6, backgroundColor: c.go },
+  timerFill: { height: 6, width: '100%', backgroundColor: c.go, transformOrigin: 'left' },
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   kindPill: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.card2, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
   kind: { color: c.ink, fontWeight: '800', fontSize: 13.5 },

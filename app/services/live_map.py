@@ -132,3 +132,13 @@ def snapshot(db: Session, courier_scope: list, store_id: int | None = None, city
                  'late': counts['late'], 'free': free, 'median': _median_delivery(db, scope, now)},
         'orders': out_orders, 'couriers': couriers, 'stores': [s for s in stores.values() if s['at']],
     }
+
+
+def couriers_online(db: Session, city=None, minutes: int = 10) -> int:
+    """Cuántos repartidores están conectados ahora (con ubicación de los últimos minutos) en la ciudad.
+    Para el público: solo el número, nunca dónde están."""
+    q = select(func.count(Courier.id)).where(Courier.active.is_(True), Courier.online.is_(True),
+                                             Courier.location_at >= datetime.utcnow() - timedelta(minutes=minutes))
+    if city is not None:
+        q = q.where((Courier.city_id == city.id) | Courier.city_id.is_(None))
+    return db.scalar(q) or 0

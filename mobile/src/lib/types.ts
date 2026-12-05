@@ -146,6 +146,8 @@ export type Home = {
   /** ciudad del catálogo (multi-ciudad) y las ciudades para elegir (vacío si hay una sola) */
   city?: City | null;
   cities?: City[];
+  /** ahora en la ciudad: cuántos repartidores conectados (solo el número) */
+  live?: { couriers: number };
 };
 
 export type CartLine = { product_id: number; quantity: number; modifiers: number[]; name: string; unit_price: number; modifiers_text: string | null; store_slug: string; store_name: string;

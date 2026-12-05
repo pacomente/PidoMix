@@ -20,7 +20,7 @@
         <label class="field"><span>Nombre del propietario</span><input name="owner_name" maxlength="160" value="{{ form.owner_name or '' }}"></label>
         <label class="field"><span>Teléfono</span><input name="phone" inputmode="tel" maxlength="40" value="{{ form.phone or '' }}"></label>
         <label class="field"><span>WhatsApp del local <em>recibe los pedidos</em></span><input name="whatsapp" inputmode="tel" maxlength="40" placeholder="5492915551234" value="{{ form.whatsapp or '' }}"></label>
-        <label class="field"><span>Email de contacto</span><input name="contact_email" type="email" maxlength="255" value="{{ form.contact_email or '' }}"></label>
+        <label class="field"><span>Email de contacto</span><input name="contact_email" type="email" autocomplete="off" spellcheck="false" maxlength="255" value="{{ form.contact_email or '' }}"></label>
       </div>
       <div class="field-grid">
         <label class="field wide"><span>Dirección</span><input name="address" maxlength="255" value="{{ form.address or '' }}"></label>
@@ -57,7 +57,7 @@
     <div class="panel-header"><h2>3. Acceso al panel del comercio</h2></div>
     <div class="panel-body">
       <div class="field-grid">
-        <label class="field"><span>Usuario (email)</span><input name="login_email" type="email" required maxlength="255" value="{{ form.login_email or '' }}"></label>
+        <label class="field"><span>Usuario (email)</span><input name="login_email" type="email" autocomplete="off" spellcheck="false" required maxlength="255" value="{{ form.login_email or '' }}"></label>
         <label class="field"><span>Contraseña inicial <em>vacía = la generamos</em></span><input name="login_password" type="password" minlength="8" autocomplete="new-password" placeholder="Dejala vacía y te mostramos una segura"></label>
       </div>
       <p class="muted-small">Al terminar te mostramos los datos de acceso una sola vez, con un botón para mandárselos por WhatsApp.</p>

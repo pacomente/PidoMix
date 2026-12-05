@@ -212,7 +212,33 @@ def home(request: Request, db: Session = Depends(get_db)):
     again = {'order': last, 'token': order_token(last.id), 'summary': ', '.join(f"{it.quantity}× {it.product_name}" for it in last.items[:3]) + ('…' if len(last.items) > 3 else '')} if last else None
     if again and comeback.get('reminder') and comeback['reminder'].get('order_id') == last.id:
         comeback = {**comeback, 'reminder': None}  # ya está «Pedí de nuevo» con ese mismo pedido
-    return templates.TemplateResponse(request, "public/home.html", ctx(request, picks=picks, comeback=comeback, again=again, banners=banners, categories=cats, store_categories=store_cats, stores=stores, promos=promos, products=products, store_open=store_open, deals=deals.max_discounts(db, [s.id for s in stores]), favorites=get_favorites(request), join=join_trappi(db, city), city=city))
+    live = home_live(db, city, stores)
+    return templates.TemplateResponse(request, "public/home.html", ctx(request, picks=picks, comeback=comeback, again=again, banners=banners, categories=cats, store_categories=store_cats, stores=stores, promos=promos, products=products, store_open=store_open, deals=deals.max_discounts(db, [s.id for s in stores]), favorites=get_favorites(request), join=join_trappi(db, city), city=city, live=live))
+
+
+MAP_SPAN = 0.035  # grados alrededor del centro de la ciudad que entran en el mapa del inicio (unos 4 km)
+
+
+def home_live(db: Session, city, stores) -> dict:
+    """Lo que pasa ahora en la ciudad, para el inicio: locales abiertos (primero los que tardan menos), los que abren
+    más tarde, cuántos repartidores están conectados y dónde quedan los locales abiertos en el mapa.
+    De los repartidores solo se muestra cuántos hay, nunca dónde están."""
+    from ..services.store_hours import open_text
+    open_now = sorted((s for s in stores if store_open(s)), key=lambda s: (s.prep_minutes, s.name))
+    later = [{'store': s, 'text': open_text(s)} for s in stores if not store_open(s)][:6]
+    from ..services.live_map import couriers_online
+    couriers = couriers_online(db, city)
+    pins = []
+    if city and city.center_lat is not None:
+        for s in open_now:
+            if s.lat is None or s.lng is None:
+                continue
+            x = 50 + (s.lng - city.center_lng) / MAP_SPAN * 50
+            y = 50 - (s.lat - city.center_lat) / MAP_SPAN * 50
+            if 4 <= x <= 96 and 6 <= y <= 94:
+                pins.append({'store': s, 'x': round(x, 1), 'y': round(y, 1)})
+    avg = round(sum(s.prep_minutes for s in open_now) / len(open_now)) if open_now else None
+    return {'open': open_now, 'later': later, 'couriers': couriers, 'avg': avg, 'pins': pins[:12]}
 
 
 def join_trappi(db: Session, city=None) -> dict:

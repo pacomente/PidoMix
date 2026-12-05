@@ -211,7 +211,7 @@ export function TripSheet({ trip, stops = [], busy, eta, onPickup, onDeliver, on
       {stops.length > 1 && main && <Stops stops={stops} current={trip.order_id} st={st} c={c} />}
       <View style={st.row}>
         <Text style={st.order}>Pedido #{trip.order_id}{eta ? ` · ${Math.max(1, Math.round(eta.minutes))} min · ${km(eta.km)}` : ''}</Text>
-        <Text style={st.earn}>{money(trip.earnings)}</Text>
+        <Text style={st.earn}>+{money(trip.earnings)}</Text>
       </View>
       <Text style={st.title} numberOfLines={1}>{pickup ? trip.store.name : trip.customer.name}</Text>
       <Text style={st.address} numberOfLines={2}>{place.address || 'Sin dirección'}{!pickup && trip.customer.reference ? ` · ${trip.customer.reference}` : ''}</Text>
@@ -240,6 +240,14 @@ export function TripSheet({ trip, stops = [], busy, eta, onPickup, onDeliver, on
       {main && !pickup && arrivedNow && <Text style={st.arrivedTxt}>🚪 Le avisamos al cliente que estás en la puerta.</Text>}
       {main && !!arriveErr && !arrivedNow && <Text style={st.pinError}>{arriveErr}</Text>}
 
+      {main && !!trip.chat && !!trip.chat_preview && (
+        <Pressable onPress={() => router.push({ pathname: '/chat', params: { order: String(trip.order_id), thread: trip.chat_preview!.thread } })} style={st.preview}
+          accessibilityRole="button" accessibilityLabel={`Mensaje de ${trip.chat_preview.from}: ${trip.chat_preview.text}. Abrir el chat`}>
+          <Ionicons name="chatbubble-ellipses-outline" size={18} color={c.go} />
+          <Text style={st.previewText} numberOfLines={1}><Text style={st.previewFrom}>{trip.chat_preview.from}: </Text>{trip.chat_preview.text}</Text>
+          {unread && <View style={st.previewDot} />}
+        </Pressable>
+      )}
       {main && <Text style={st.privacy}>📍 El cliente ve en el mapa dónde estás hasta que le entregues.</Text>}
       {main && !trip.errand && (
         <Pressable onPress={() => setOpen(o => !o)} style={st.detailsToggle} accessibilityRole="button" accessibilityLabel={open ? 'Ocultar productos' : 'Ver productos'}>
@@ -306,7 +314,7 @@ const useSt = themed(c => ({
   stepTxtOn: { color: c.ink },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   order: { color: c.muted, fontWeight: '700', flex: 1 },
-  earn: { fontWeight: '900', fontSize: 18, color: c.moneyText },
+  earn: { fontWeight: '900', fontSize: 22, color: c.moneyText, fontVariant: ['tabular-nums'] },
   title: { fontSize: 24, fontWeight: '900', color: c.ink, letterSpacing: -0.4, marginTop: 2 },
   address: { fontSize: 15.5, color: c.ink, opacity: 0.85 },
   errandBox: { backgroundColor: c.infoBg, borderRadius: 14, padding: 12, marginTop: 8, gap: 3 },
@@ -352,6 +360,10 @@ const useSt = themed(c => ({
   stopName: { color: c.ink, fontWeight: '800' },
   stopEarn: { color: c.moneyText, fontWeight: '900' },
   privacy: { color: c.muted, fontSize: 12, marginBottom: 2 },
+  preview: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, borderRadius: radius.sm, backgroundColor: c.card2, paddingHorizontal: 12, marginBottom: 8 },
+  previewText: { flex: 1, color: c.ink, fontSize: 14.5 },
+  previewFrom: { fontWeight: '800', color: c.go },
+  previewDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.danger },
   release: { alignItems: 'center', paddingVertical: 10 },
   releaseText: { color: c.dangerText, fontWeight: '700' },
 }));

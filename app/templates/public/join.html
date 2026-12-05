@@ -2,86 +2,172 @@
 {% block title %}Sumá tu local a Trappi · Delivery, pedidos online y caja para tu comercio{% endblock %}
 {% block desc %}Sumá tu restaurante, almacén o comercio a Trappi: recibí pedidos online desde la web y la app, con delivery propio o con la flota de Trappi, panel, caja para el mostrador y cobro con Mercado Pago.{% endblock %}
 {% block content %}
-<div class="wrap legal join">
-<h1>Sumá tu comercio a Trappi</h1>
-<p>{% if self_signup %}Completá los datos de tu local y creá tu contraseña: si Trappi ya está en tu ciudad, entrás en el momento a tu panel para cargar tu menú. Lo revisamos y lo publicamos.{% else %}Dejanos los datos de tu local y te contactamos por WhatsApp para contarte los planes y terminar el alta.{% endif %} No tiene costo y no te compromete a nada.</p>
-{% if not open %}
-<div class="box"><h2>Por ahora no estamos sumando comercios</h2><p>Volvé a consultar pronto.</p></div>
-{% elif done %}
-<div class="box"><h2>¡Listo, recibimos tu solicitud!</h2><p>Tu número de trámite es <b style="font-size:20px;white-space:nowrap">{{ done }}</b>. Te vamos a escribir por WhatsApp o email para seguir. Revisá que te llegue un mensaje de Trappi en los próximos días.</p>
-  <p><a class="btn" href="/">Volver al inicio</a></p></div>
-{% else %}
-{% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
-<form class="box" method="post" action="/sumate" novalidate>{{ csrf_input() }}
-  <input type="text" name="website" value="" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
+{# Sumá tu local: el mismo formulario de siempre (un solo POST a /sumate), mostrado en 3 pasos cortos.
+   Sin JavaScript, o si el servidor devolvió un error, se ven todos los campos juntos. #}
+<div class="wrap join">
+  <aside class="join-side">
+    <h1>Sumá tu local a Trappi</h1>
+    <p>Vendé por delivery, en el mostrador y en las mesas, desde un solo panel.</p>
+    <ul>
+      <li><i aria-hidden="true">✓</i><div><b>No tiene costo empezar</b><span>Y no te compromete a nada.</span></div></li>
+      <li><i aria-hidden="true">✓</i><div><b>Repartidores propios o de Trappi</b><span>Vos elegís quién lleva cada pedido.</span></div></li>
+      <li><i aria-hidden="true">✓</i><div><b>La plata de tus ventas, clara</b><span>Ves cuánto es tuyo, pedido por pedido.</span></div></li>
+    </ul>
+    <div class="join-next"><b>Qué pasa después</b>{% if self_signup %}Entrás a tu panel en el momento para cargar el menú. Lo revisamos antes de publicarlo y te avisamos.{% else %}Te escribimos por WhatsApp para contarte los planes y terminar el alta.{% endif %}</div>
+  </aside>
 
-  <h2 class="join-h">Tu local</h2>
-  <div class="f two">
-    <label class="fl">Nombre del local<input name="store_name" required maxlength="160" value="{{ form.store_name or '' }}" placeholder="Ej: Burger Mix"></label>
-    <label class="fl">Rubro<select name="store_category_id"><option value="">Elegí el rubro</option>{% for c in store_categories %}<option value="{{ c.id }}" {{ 'selected' if form.store_category_id == c.id|string }}>{{ c.name }}</option>{% endfor %}</select></label>
-  </div>
-  <div class="f" style="margin-top:12px"><label class="fl">¿Otro rubro? <em>si no está en la lista</em><input name="category_other" maxlength="100" value="{{ form.category_other or '' }}" placeholder="Ej: Verdulería, farmacia"></label></div>
-  <fieldset class="join-foods">
-    <legend>¿Qué vendés? <em>elegí todas las que correspondan</em></legend>
-    {% set chosen = (form.food_types or '').split(', ') %}
-    {% for t in food_options %}<label class="chip-check"><input type="checkbox" name="food_types" value="{{ t }}" {{ 'checked' if t in chosen }}><span>{{ t }}</span></label>{% endfor %}
-  </fieldset>
+  <div class="join-main">
+  {% if not open %}
+    <div class="box"><h2>Por ahora no estamos sumando comercios</h2><p>Volvé a consultar pronto.</p></div>
+  {% elif done %}
+    <div class="box"><h2>¡Listo, recibimos tu solicitud!</h2><p>Tu número de trámite es <b style="font-size:20px;white-space:nowrap">{{ done }}</b>. Te vamos a escribir por WhatsApp o email para seguir. Revisá que te llegue un mensaje de Trappi en los próximos días.</p>
+      <p><a class="btn" href="/">Volver al inicio</a></p></div>
+  {% else %}
+  {% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+  <form class="box join-form{{ ' has-error' if error }}" method="post" action="/sumate" novalidate id="join-form">{{ csrf_input() }}
+    <input type="text" name="website" value="" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px">
+    <ol class="join-prog" aria-label="Pasos" hidden>
+      <li data-for="1">Tu local</li><li data-for="2">Dónde está</li><li data-for="3">Tu acceso</li>
+    </ol>
+    <p class="sr" aria-live="polite" id="join-live"></p>
 
-  <h2 class="join-h">Dónde está</h2>
-  <div class="f two">
-    <label class="fl">Provincia<select name="province" required><option value="">Elegí la provincia</option>{% for p in provinces %}<option {{ 'selected' if form.province == p }}>{{ p }}</option>{% endfor %}</select></label>
-    <label class="fl">Ciudad<input name="city_name" required maxlength="120" value="{{ form.city_name or '' }}" placeholder="Ej: Bahía Blanca"></label>
-  </div>
-  <div class="f two" style="margin-top:12px">
-    <label class="fl">Dirección del local<input name="address" required maxlength="255" value="{{ form.address or '' }}" placeholder="Calle y número"></label>
-    <label class="fl">Código postal<input name="postal_code" required maxlength="10" inputmode="numeric" value="{{ form.postal_code or '' }}" placeholder="Ej: 8000"></label>
-  </div>
-  <div class="f" style="margin-top:12px"><label class="fl">Referencia <em>opcional</em><input name="address_extra" maxlength="120" value="{{ form.address_extra or '' }}" placeholder="Local 3, entre calles, galería…"></label></div>
+    <fieldset class="join-step" data-step="1">
+      <legend class="join-h">Tu local</legend>
+      <p class="join-hint">Así te van a encontrar los clientes.</p>
+      <div class="f two">
+        <label class="fl">Nombre del local<input name="store_name" required maxlength="160" autocomplete="organization" value="{{ form.store_name or '' }}" placeholder="Ej: Burger Mix"></label>
+        <label class="fl">Rubro<select name="store_category_id"><option value="">Elegí el rubro</option>{% for c in store_categories %}<option value="{{ c.id }}" {{ 'selected' if form.store_category_id == c.id|string }}>{{ c.name }}</option>{% endfor %}</select></label>
+      </div>
+      <div class="f" style="margin-top:12px"><label class="fl">¿Otro rubro? <em>si no está en la lista</em><input name="category_other" maxlength="100" autocomplete="off" value="{{ form.category_other or '' }}" placeholder="Ej: Verdulería, farmacia…"></label></div>
+      <div class="join-foods" role="group" aria-labelledby="foods-t">
+        <p class="join-label" id="foods-t">¿Qué vendés? <em>elegí todas las que correspondan</em></p>
+        {% set chosen = (form.food_types or '').split(', ') %}
+        {% for t in food_options %}<label class="chip-check"><input type="checkbox" name="food_types" value="{{ t }}" {{ 'checked' if t in chosen }}><span>{{ t }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
 
-  <h2 class="join-h">Contacto del dueño</h2>
-  <div class="f two">
-    <label class="fl">Nombre y apellido<input name="owner_name" required maxlength="160" value="{{ form.owner_name or '' }}"></label>
-    <label class="fl">WhatsApp<input name="owner_whatsapp" required type="tel" maxlength="40" value="{{ form.owner_whatsapp or '' }}" placeholder="Con código de área, ej. 291 455 6677"></label>
-  </div>
-  <div class="f two" style="margin-top:12px">
-    <label class="fl">Email<input name="email" required type="email" maxlength="255" value="{{ form.email or '' }}" placeholder="tunombre@gmail.com"></label>
-    <label class="fl">Teléfono del local <em>opcional</em><input name="store_phone" type="tel" maxlength="40" value="{{ form.store_phone or '' }}"></label>
-  </div>
+    <fieldset class="join-step" data-step="2">
+      <legend class="join-h">¿Dónde está tu local?</legend>
+      <p class="join-hint">Con esto calculamos hasta dónde llegan tus envíos.</p>
+      <div class="f" ><label class="fl">Dirección del local<input name="address" required maxlength="255" autocomplete="street-address" value="{{ form.address or '' }}" placeholder="Calle y número, ej. Alem 1250"></label></div>
+      <div class="f two" style="margin-top:12px">
+        <label class="fl">Ciudad<input name="city_name" required maxlength="120" autocomplete="address-level2" value="{{ form.city_name or '' }}" placeholder="Ej: Bahía Blanca"></label>
+        <label class="fl">Código postal<input name="postal_code" required maxlength="10" inputmode="numeric" autocomplete="postal-code" value="{{ form.postal_code or '' }}" placeholder="Ej: 8000"></label>
+      </div>
+      <div class="f two" style="margin-top:12px">
+        <label class="fl">Provincia<select name="province" required autocomplete="address-level1"><option value="">Elegí la provincia</option>{% for p in provinces %}<option {{ 'selected' if form.province == p }}>{{ p }}</option>{% endfor %}</select></label>
+        <label class="fl">Referencia <em>opcional</em><input name="address_extra" maxlength="120" autocomplete="off" value="{{ form.address_extra or '' }}" placeholder="Local 3, entre calles, galería…"></label>
+      </div>
+      <div class="join-choice" role="radiogroup" aria-labelledby="deliv-t">
+        <p class="join-label" id="deliv-t">¿Hacés delivery hoy?</p>
+        {% for k, v in delivery_options.items() %}<label class="chip-check big"><input type="radio" name="delivery" value="{{ k }}" {{ 'checked' if form.delivery == k }}><span>{{ v }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
 
-  {% if self_signup %}
-  <h2 class="join-h">Tu acceso al panel</h2>
-  <p class="fine" style="margin-top:-4px">Con tu email y esta contraseña entrás a tu panel para cargar el menú, los horarios y la foto. Tu local no se publica hasta que lo revisemos.</p>
-  <div class="f two">
-    <label class="fl">Contraseña <em>8 caracteres o más</em><input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
-    <label class="fl">Repetila<input name="password2" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
-  </div>
+    <fieldset class="join-step" data-step="3">
+      <legend class="join-h">Tus datos y tu acceso</legend>
+      <p class="join-hint">{% if self_signup %}Con tu email y tu contraseña entrás a tu panel para cargar el menú, los horarios y la foto.{% else %}Te escribimos a este WhatsApp para terminar el alta.{% endif %}</p>
+      <div class="f two">
+        <label class="fl">Nombre y apellido<input name="owner_name" required maxlength="160" autocomplete="name" value="{{ form.owner_name or '' }}"></label>
+        <label class="fl">WhatsApp<input name="owner_whatsapp" required type="tel" inputmode="tel" autocomplete="tel" maxlength="40" value="{{ form.owner_whatsapp or '' }}" placeholder="Con código de área, ej. 291 455 6677"></label>
+      </div>
+      <div class="f two" style="margin-top:12px">
+        <label class="fl">Email<input name="email" required type="email" autocomplete="email" spellcheck="false" maxlength="255" value="{{ form.email or '' }}" placeholder="tunombre@gmail.com"></label>
+        <label class="fl">Teléfono del local <em>opcional</em><input name="store_phone" type="tel" inputmode="tel" autocomplete="off" maxlength="40" value="{{ form.store_phone or '' }}"></label>
+      </div>
+      {% if self_signup %}
+      <div class="f two" style="margin-top:12px">
+        <label class="fl">Contraseña <em>8 caracteres o más</em><input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
+        <label class="fl">Repetila<input name="password2" type="password" minlength="8" maxlength="128" autocomplete="new-password"></label>
+      </div>
+      {% endif %}
+      <details class="join-more"{{ ' open' if form.instagram or form.cuit or form.hours or form.comments }}>
+        <summary>Instagram, CUIT y horarios <em>opcional · también podés cargarlos después en tu panel</em></summary>
+        <div class="f two" style="margin-top:12px">
+          <label class="fl">Instagram<input name="instagram" maxlength="120" autocomplete="off" value="{{ form.instagram or '' }}" placeholder="@tulocal"></label>
+          <label class="fl">CUIT<input name="cuit" maxlength="20" inputmode="numeric" autocomplete="off" value="{{ form.cuit or '' }}" placeholder="20-12345678-9"></label>
+        </div>
+        <div class="f" style="margin-top:12px"><label class="fl">Días y horarios<input name="hours" maxlength="200" autocomplete="off" value="{{ form.hours or '' }}" placeholder="Ej: martes a domingo de 19 a 24"></label></div>
+        <div class="f" style="margin-top:12px"><label class="fl">¿Algo más que quieras contarnos?<textarea name="comments" rows="3" maxlength="2000">{{ form.comments or '' }}</textarea></label></div>
+      </details>
+      <label class="join-accept"><input type="checkbox" name="accept" value="1" {{ 'checked' if form.accept == '1' }} required><span>Acepto que Trappi me contacte por WhatsApp o email por esta solicitud. Estos datos se usan solo para el alta del comercio (<a href="/privacidad" target="_blank">Política de privacidad</a>).</span></label>
+    </fieldset>
+
+    <div class="join-acts">
+      <button type="button" class="join-back" data-back hidden>← Volver</button>
+      <button type="button" class="btn join-go" data-next hidden>Seguir</button>
+      <button class="btn join-go" data-submit>{{ 'Crear mi local' if self_signup else 'Enviar solicitud' }}</button>
+    </div>
+    <p class="fine">Revisamos cada local antes de publicarlo.{% if self_signup %} Si Trappi todavía no está en tu ciudad, queda la solicitud y te avisamos.{% endif %} ¿Ya tenés cuenta? <a href="/admin/login">Entrá a tu panel</a>.</p>
+  </form>
   {% endif %}
-
-  <h2 class="join-h">Para conocerte mejor <em style="font-weight:400;font-size:14px">(opcional)</em></h2>
-  <div class="f two">
-    <label class="fl">Instagram<input name="instagram" maxlength="120" value="{{ form.instagram or '' }}" placeholder="@tulocal"></label>
-    <label class="fl">CUIT<input name="cuit" maxlength="20" inputmode="numeric" value="{{ form.cuit or '' }}" placeholder="20-12345678-9"></label>
   </div>
-  <div class="f two" style="margin-top:12px">
-    <label class="fl">Delivery<select name="delivery"><option value="">Elegí una opción</option>{% for k, v in delivery_options.items() %}<option value="{{ k }}" {{ 'selected' if form.delivery == k }}>{{ v }}</option>{% endfor %}</select></label>
-    <label class="fl">Días y horarios<input name="hours" maxlength="200" value="{{ form.hours or '' }}" placeholder="Ej: martes a domingo de 19 a 24"></label>
-  </div>
-  <div class="f" style="margin-top:12px"><label class="fl">¿Algo más que quieras contarnos?<textarea name="comments" rows="3" maxlength="2000">{{ form.comments or '' }}</textarea></label></div>
-
-  <label class="join-accept"><input type="checkbox" name="accept" value="1" {{ 'checked' if form.accept == '1' }} required><span>Acepto que Trappi me contacte por WhatsApp o email por esta solicitud. Estos datos se usan solo para el alta del comercio (<a href="/privacidad" target="_blank">Política de privacidad</a>).</span></label>
-  <button class="btn">{{ 'Crear mi local' if self_signup else 'Enviar solicitud' }}</button>
-  <p class="fine">Revisamos cada local antes de publicarlo.{% if self_signup %} Si Trappi todavía no está en tu ciudad, queda la solicitud y te avisamos.{% endif %} ¿Ya tenés cuenta? <a href="/admin/login">Entrá a tu panel</a>.</p>
-</form>
-{% endif %}
 </div>
 <style>
-.join .join-h{font-size:18px;margin:22px 0 10px}.join .join-h:first-of-type{margin-top:4px}
-.join-foods{border:0;padding:0;margin:14px 0 0;display:flex;flex-wrap:wrap;gap:8px}
-.join-foods legend{font-weight:700;font-size:14px;margin-bottom:8px;padding:0}.join-foods legend em{font-weight:400;opacity:.7}
+.join{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:28px;align-items:start;padding-top:28px;padding-bottom:40px}
+.join-side{background:linear-gradient(150deg,#5A1FC0,var(--brand) 55%,#8B5CF6);color:#fff;border-radius:24px;padding:26px;position:sticky;top:84px}
+.join-side h1{font-size:32px;line-height:1.08;letter-spacing:-.03em;font-weight:800;text-wrap:balance}
+.join-side>p{color:#E9E0FF;margin-top:8px}
+.join-side ul{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:12px}
+.join-side li{display:flex;gap:10px;align-items:flex-start}.join-side li b{display:block}.join-side li span{color:#E9E0FF;font-size:13.5px}
+.join-side li i{flex:none;width:24px;height:24px;border-radius:50%;background:#C8F560;color:var(--ink);display:grid;place-items:center;font-style:normal;font-weight:900;font-size:13px;margin-top:1px}
+.join-next{margin-top:20px;background:rgba(255,255,255,.13);border-radius:16px;padding:14px 16px;font-size:14px}.join-next b{display:block;margin-bottom:3px}
+.join-main .box{border-radius:22px;padding:26px 28px}
+.join-step{border:0;padding:0;margin:0 0 8px;min-width:0}
+.join .join-h{font-size:22px;font-weight:800;padding:0;margin:0}
+.join-hint{color:var(--muted);margin:4px 0 16px}
+.join-label{font-weight:700;font-size:14px;margin:16px 0 8px}.join-label em{font-weight:400;opacity:.7}
+.join .fl input,.join .fl select{min-height:48px}
+.join-foods,.join-choice{display:flex;flex-wrap:wrap;gap:8px}.join-foods .join-label,.join-choice .join-label{flex-basis:100%;margin-bottom:0}
 .chip-check{position:relative;cursor:pointer}.chip-check input{position:absolute;opacity:0;width:1px;height:1px}
-.chip-check span{display:inline-block;padding:7px 12px;border-radius:999px;border:1.5px solid var(--line,#E7E1F1);font-size:14px;font-weight:600;background:#fff}
-.chip-check input:checked+span{border-color:var(--brand,#6C2BD9);background:var(--brand-soft,#F1EAFE);color:var(--brand,#6C2BD9)}
-.chip-check input:focus-visible+span{outline:2px solid var(--brand,#6C2BD9);outline-offset:2px}
-.join-accept{display:flex;gap:10px;align-items:flex-start;margin:18px 0 14px;font-size:14px;line-height:1.4}.join-accept input{margin-top:3px}
+.chip-check span{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line);font-size:14px;font-weight:600;background:#fff}
+.chip-check.big span{min-height:48px;padding:0 16px;font-weight:700}
+.chip-check input:checked+span{border-color:var(--brand);background:var(--brand-50);color:var(--brand)}
+.chip-check input:focus-visible+span{outline:2px solid var(--brand);outline-offset:2px}
+.join-more{margin-top:16px;border:1.5px dashed var(--line);border-radius:12px;padding:12px 14px}
+.join-more summary{cursor:pointer;font-weight:700;color:var(--brand);min-height:24px}.join-more summary em{font-style:normal;font-weight:500;color:var(--muted);margin-left:6px}
+.join-accept{display:flex;gap:10px;align-items:flex-start;margin:18px 0 6px;font-size:14px;line-height:1.4}.join-accept input{margin-top:3px;width:18px;height:18px}
+.join-acts{display:flex;align-items:center;gap:12px;margin-top:18px}
+.join-go{margin-left:auto;min-height:50px;padding:0 24px;font-size:16px}
+.join-back{border:0;background:none;font:inherit;font-weight:700;color:var(--muted);min-height:44px;cursor:pointer;padding:0 4px}
+.join-prog{list-style:none;margin:0 0 20px;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;counter-reset:p}
+.join-prog li{counter-increment:p;font-size:13.5px;font-weight:700;color:var(--muted)}
+.join-prog li:before{content:'';display:block;height:5px;border-radius:9px;background:var(--line);margin-bottom:8px}
+.join-prog li:after{content:''}.join-prog li{position:relative}
+.join-prog li.done{color:var(--good)}.join-prog li.done:before{background:var(--good)}
+.join-prog li.on{color:var(--ink)}.join-prog li.on:before{background:var(--brand)}
+.join-form.wiz .join-step:not(.on){display:none}
+.join-acts [hidden],.join-prog[hidden]{display:none!important}
+@media (max-width:860px){.join{grid-template-columns:1fr;padding-top:14px}.join-side{position:static;padding:20px}.join-side h1{font-size:26px}.join-side ul,.join-next{display:none}.join-main .box{padding:20px 16px}}
 </style>
+<script>
+/* Pasos: muestra un grupo de campos por vez y revisa los obligatorios antes de seguir. El POST es el mismo de siempre. */
+(function () {
+  const form = document.getElementById('join-form');
+  if (!form || form.classList.contains('has-error')) return;  // con un error del servidor se ven todos los campos
+  const steps = [...form.querySelectorAll('.join-step')], prog = form.querySelector('.join-prog');
+  const next = form.querySelector('[data-next]'), back = form.querySelector('[data-back]'), submit = form.querySelector('[data-submit]');
+  const live = document.getElementById('join-live'), labels = ['Dónde está', 'Tus datos y tu acceso'];
+  let at = 0;
+  form.classList.add('wiz'); prog.hidden = false;
+  function show(i, focus) {
+    at = i;
+    steps.forEach((s, n) => s.classList.toggle('on', n === i));
+    prog.querySelectorAll('li').forEach((li, n) => { li.classList.toggle('done', n < i); li.classList.toggle('on', n === i); if (n === i) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
+    back.hidden = i === 0; next.hidden = i === steps.length - 1; submit.hidden = i !== steps.length - 1;
+    if (!next.hidden) next.textContent = 'Seguir: ' + labels[i].toLowerCase();
+    live.textContent = 'Paso ' + (i + 1) + ' de ' + steps.length;
+    if (focus) { const first = steps[i].querySelector('input:not([type=hidden]),select'); if (first) first.focus({ preventScroll: true }); form.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  }
+  function valid(i) {  // los obligatorios del paso: el navegador marca el primero que falta, al lado del campo
+    for (const el of steps[i].querySelectorAll('[required]')) { if (!el.checkValidity()) { el.reportValidity(); el.focus(); return false; } }
+    return true;
+  }
+  next.addEventListener('click', () => { if (valid(at)) show(at + 1, true); });
+  back.addEventListener('click', () => show(at - 1, true));
+  form.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT' && at < steps.length - 1) { e.preventDefault(); next.click(); } });
+  form.addEventListener('submit', e => { for (let i = 0; i < steps.length; i++) { if (!valid(i)) { if (i !== at) show(i); e.preventDefault(); return; } } });
+  show(0, false);
+})();
+</script>
 {% endblock %}

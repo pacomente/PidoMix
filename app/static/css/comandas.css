@@ -294,3 +294,29 @@ html.kds .c-live{color:#0E8F57}
   .k-board{height:auto!important}
 }
 @media (max-width:600px){ .c-zoom,#full-btn{display:none} }
+
+/* ================= comandera 3: barra en una línea, íconos de línea, controles del local en un menú ================= */
+.k-i,.c-i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:-3px}
+.c-i{width:18px;height:18px}
+.k-type,.k-origin,.k-addr,.k-pay span,.k-courier span,.k-onway-t{display:inline-flex;align-items:center;gap:5px}
+.k-addr{display:flex}.k-addr a{min-width:0}
+.k-pay .k-i{color:currentColor}
+.k-btn.icon .k-i{width:20px;height:20px}
+.c-store{flex-wrap:nowrap;gap:8px}
+.c-local{position:relative}
+.c-local summary{list-style:none;display:flex;align-items:center;gap:10px;cursor:pointer;padding:6px 10px 6px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line);min-height:44px}
+.c-local summary::-webkit-details-marker{display:none}
+.c-local summary:focus-visible{outline:3px solid #B794FF;outline-offset:2px}
+.c-local-caret{color:var(--text-muted);font-size:13px}
+.c-local[open] .c-local-caret{transform:rotate(180deg)}
+.c-local-menu{position:absolute;top:calc(100% + 8px);left:0;z-index:20;min-width:340px;display:grid;gap:12px;padding:14px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:0 24px 48px -18px rgba(0,0,0,.6)}
+.c-local-menu form,.c-local-menu .c-btn{justify-self:start}
+.c-local-menu .c-busy{flex-wrap:wrap}
+.c-mode-pill{font-size:12.5px;font-weight:800;padding:4px 10px;border-radius:99px;background:var(--new);color:#2A1D00;white-space:nowrap}
+.c-seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line)}
+.c-seg button{border:0;border-radius:9px;background:transparent;color:var(--text);font:inherit;font-weight:700;font-size:13.5px;padding:0 12px;min-height:36px;cursor:pointer}
+.c-seg button.on{background:#fff;color:var(--ink)}
+.c-seg button:focus-visible{outline:3px solid #B794FF;outline-offset:1px}
+.k-btn.icon,.k-btn.next,.c-btn.icon{min-height:48px}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+  .c-alert{box-shadow:0 0 0 4px rgba(229,72,77,.35)}}

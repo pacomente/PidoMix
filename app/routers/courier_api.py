@@ -204,6 +204,7 @@ def trip_json(db: Session, o: Order, courier: Courier) -> dict:
         'chat': delivery_safety.chat_open(db, o)[1],
         # ultimo mensaje que le mandaron (cliente / local): la app marca "mensaje nuevo"
         'chat_last': delivery_safety.last_incoming(db, o),
+        'chat_preview': delivery_safety.last_message_preview(db, o) if delivery_safety.chat_open(db, o)[0] else None,
         'pay_store': store_payment(db, o, courier),
         'payout': payout_json(o.courier_pay_breakdown, o.courier_pay if o.courier_pay is not None else o.shipping),
         'route_km': o.route_km, 'zone': o.zone_name,
