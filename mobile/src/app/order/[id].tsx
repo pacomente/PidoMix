@@ -474,8 +474,8 @@ function CourierCard({ o, bare }: { o: Order; bare?: boolean }) {
         <Text style={ui.muted}>{vehicle ? `${vehicle === 'auto' ? '🚗' : vehicle === 'bici' ? '🚲' : '🛵'} ${vehicle[0].toUpperCase()}${vehicle.slice(1)}` : 'Repartidor'}{o.courier_arrived ? ' · Llegó a tu puerta' : ''}</Text>
       </View>
       {!!o.chat && (
-        <Pressable onPress={() => router.push({ pathname: '/chat/[id]', params: { id: String(o.id) } })} style={st.cbtn} accessibilityLabel="Chatear con el repartidor">
-          <Ill e="💬" size={24} />
+        <Pressable onPress={() => router.push({ pathname: '/chat/[id]', params: { id: String(o.id) } })} style={st.cbtn} accessibilityRole="button" accessibilityLabel="Chatear con el repartidor">
+          <Ionicons name="chatbubbles" size={18} color="#fff" /><Text style={st.cbtnText}>Chat</Text>
         </Pressable>
       )}
     </View>
@@ -728,7 +728,8 @@ const st = StyleSheet.create({
   heroWhere: { color: '#fff', fontSize: 13.5, marginTop: 12, opacity: 0.9 },
   courier: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   cav: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: '#fff', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
-  cbtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.brandSoft, alignItems: 'center', justifyContent: 'center' },
+  cbtn: { flexDirection: 'row', gap: 6, height: 44, paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.brand, alignItems: 'center', justifyContent: 'center' },
+  cbtnText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   party: { alignItems: 'center', paddingBottom: 22, paddingHorizontal: 16, borderBottomLeftRadius: 30, borderBottomRightRadius: 30, overflow: 'hidden', marginBottom: 4 },
   confetti: { position: 'absolute', width: 9, height: 14, borderRadius: 3 },
   partyTitle: { fontSize: 27, fontWeight: '900', color: colors.ink, letterSpacing: -0.6, marginTop: 6 },
