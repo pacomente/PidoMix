@@ -2,6 +2,7 @@ import { Camera, GeoJSONSource, Layer, Map, ViewAnnotation, type CameraRef } fro
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { useGlidingPoint } from '@/lib/glide';
 import { PIN, type PinKind } from '@/lib/pins';
 import { brand } from '@/lib/theme';
 import { useConfig } from '@/state/config';
@@ -18,6 +19,7 @@ export type MeStyle = { avatar: string | null; color: string | null } | null;
 
 const lngLat = (p: P): [number, number] => [p.lng, p.lat];
 const HEAT = '#FF6A2B';
+const FOLLOW_MS = 900;  // lo que tarda la cámara en seguirlo; su punto se desliza en el mismo tiempo
 const MOVING_MS = 1.5;  // más rápido que esto (m/s) el mapa gira hacia donde va
 
 /** círculo como polígono (MapLibre pinta círculos en píxeles; acá tiene que ser en metros) */
@@ -44,6 +46,7 @@ export const DriverMap = memo(function DriverMap({ me, meStyle = null, targets, 
   const c = useColors();
   const mapStyle = c.dark && night ? night : day;
   const camera = useRef<CameraRef>(null);
+  const shownMe = useGlidingPoint(me, FOLLOW_MS);
   const points = useMemo(() => [...(me ? [me] : []), ...targets.map(t => t.point)], [me, targets]);
   const key = points.map(p => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join('|');
   const padding = { top: 140, left: 60, right: 60, bottom: bottomInset + 40 };
@@ -53,7 +56,7 @@ export const DriverMap = memo(function DriverMap({ me, meStyle = null, targets, 
   useEffect(() => {
     if (!follow || !me || !camera.current) return;
     camera.current.easeTo({ center: lngLat(me), zoom: 16.5, pitch: 45, ...(moving ? { bearing: me.heading! } : {}),
-      padding: { top: 0, left: 0, right: 0, bottom: bottomInset * 0.6 }, duration: 900 });
+      padding: { top: 0, left: 0, right: 0, bottom: bottomInset * 0.6 }, duration: FOLLOW_MS });
   }, [follow, me?.lat, me?.lng, moving, bottomInset, recenter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // vista general: todos los puntos en pantalla
@@ -110,8 +113,8 @@ export const DriverMap = memo(function DriverMap({ me, meStyle = null, targets, 
           </View>
         </ViewAnnotation>
       ))}
-      {me && (
-        <ViewAnnotation id="yo" lngLat={lngLat(me)} anchor="center">
+      {shownMe && (
+        <ViewAnnotation id="yo" lngLat={lngLat(shownMe)} anchor="center">
           {meStyle?.avatar
             ? <View style={[st.avatarHalo, { backgroundColor: (meStyle.color || brand.go) + '40' }]}><View style={[st.avatar, { backgroundColor: meStyle.color || brand.go }]}><Text style={st.avatarTxt}>{meStyle.avatar}</Text></View></View>
             : moving && follow

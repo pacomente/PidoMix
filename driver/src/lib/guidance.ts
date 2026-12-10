@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api } from './api';
-import type { Directions, RouteInfo, RouteStep } from './types';
+import { cumulative, nextStep, project, remaining } from './route-progress';
+import type { RouteInfo, RouteStep } from './types';
 
 type P = { lat: number; lng: number };
 
@@ -9,16 +10,6 @@ type P = { lat: number; lng: number };
 export function meters(a: P, b: P) {
   const k = 111_320, x = (b.lng - a.lng) * k * Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180), y = (b.lat - a.lat) * k;
   return Math.sqrt(x * x + y * y);
-}
-
-/** índice del vértice del recorrido más cercano al punto, y a cuántos metros está */
-function nearest(p: P, d: Directions): [number, number] {
-  let best = Infinity, at = 0;
-  d.geometry.forEach(([lng, lat], i) => {
-    const m = meters(p, { lat, lng });
-    if (m < best) { best = m; at = i; }
-  });
-  return [at, best];
 }
 
 export function fmtMeters(m: number) {
@@ -56,26 +47,39 @@ export function useGuidance(to: 'trip' | 'suggestion' | null, key: string, me: P
   const info = current?.info ?? null;
   const d = info?.directions ?? null;
 
+  // dónde está sobre el recorrido (proyectado sobre la calle, no al vértice más cercano)
+  const cum = useMemo(() => (d ? cumulative(d.geometry) : null), [d]);
+  const stepsAlong = useMemo(() => (d && cum ? d.steps.map(st => project(st, d.geometry, cum)?.along ?? 0) : []), [d, cum]);
+  const pr = d && cum && me ? project(me, d.geometry, cum) : null;
+
   // pide la ruta al cambiar de destino; la recalcula si se desvía o cada tanto
   const hasPos = !!me;
+  const off = pr?.off ?? 0;
   useEffect(() => {
     if (!to || !hasPos) return;
     if (!current) { load(fullKey); return; }
-    const p = meRef.current;
     const age = Date.now() - current.at;
     const stale = age > (d ? REFRESH_MS : 20_000);
-    if (stale || (age > MIN_GAP_MS && d && p && nearest(p, d)[1] > OFF_ROUTE_M)) load(fullKey);
-  }, [to, fullKey, hasPos, me, current, d, load]);
+    if (stale || (age > MIN_GAP_MS && d && off > OFF_ROUTE_M)) load(fullKey);
+  }, [to, fullKey, hasPos, me, current, d, off, load]);
 
-  const stepAt = useMemo(() => (d ? d.steps.map(st => nearest(st, d)[0]) : []), [d]);
-  let step: RouteStep | null = null;
+  let step: RouteStep | null = null, toStep: number | null = null;
   if (d && d.steps.length) {
-    const mine = me ? nearest(me, d)[0] : 0;
-    const i = d.steps.findIndex((_, n) => n > 0 && stepAt[n] > mine);
-    step = d.steps[i === -1 ? d.steps.length - 1 : i];
+    const i = nextStep(stepsAlong, pr?.along ?? 0);
+    if (i !== null) {
+      step = d.steps[i];
+      // por la calle, no en línea recta; si se fue de la ruta, la distancia directa
+      toStep = me ? (pr && pr.off <= OFF_ROUTE_M ? Math.max(0, stepsAlong[i] - pr.along) : meters(me, step)) : null;
+    }
   }
-  const toStep = step && me ? meters(me, step) : null;
-  return { info, directions: d, step, toStep };
+  // lo que falta: la línea se acorta a medida que avanza y el tiempo baja en proporción
+  const left = pr && pr.off <= OFF_ROUTE_M && pr.total > 0 ? Math.max(0, 1 - pr.along / pr.total) : 1;
+  const onRoute = !!pr && pr.off <= OFF_ROUTE_M;
+  const pathKey = onRoute ? `${pr!.seg}:${pr!.at[0].toFixed(5)},${pr!.at[1].toFixed(5)}` : '';
+  // se arma de nuevo solo si se movió sobre la ruta (no con cada render): el mapa nativo vuelve a dibujarla
+  const path = useMemo(() => (d ? (onRoute ? remaining(d.geometry, pr!) : d.geometry) : null), [d, pathKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const eta = d ? { minutes: d.minutes * left, km: d.km * left } : null;
+  return { info, directions: d, step, toStep, path, eta };
 }
 
 /** ícono de Ionicons para cada maniobra */
