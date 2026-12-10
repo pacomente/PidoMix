@@ -2288,7 +2288,15 @@ def order_paid(order_id: int, request: Request, paid: str = Form('1'), back: str
     elif order.status in (OrderStatus.ENTREGADO, OrderStatus.CANCELADO):
         error = 'Ese pedido ya está cerrado.'
     elif order.payment_method in payments.ONLINE:
-        error = 'Los pagos online solo los confirma Mercado Pago.'
+        # un pago online no se marca a mano: se le pregunta a Mercado Pago y se libera solo si de verdad está aprobado
+        from ..services import mercadopago
+        if paid != '1' or payments.is_paid(order):
+            error = 'Los pagos online solo los confirma Mercado Pago.'
+        elif not mercadopago.check_pending(db, order, force=True):
+            db.refresh(order)
+            error = ('Mercado Pago todavía no registra el pago de este pedido'
+                     + (f' (último estado: {order.payment_status})' if order.payment_status and order.payment_status != 'pending' else '')
+                     + '. Si el cliente te muestra el comprobante, esperá un minuto y verificá de nuevo.')
     elif order.pickup_paid is not None:
         error = 'El cadete de Trappi ya te pagó este pedido al retirarlo: él se lo cobra al cliente.'
     else:

@@ -22,7 +22,7 @@ from ..services.checkout import CheckoutError, resolve_discount, place_order, po
 from ..services.formatting import visual
 from ..services.images import cdn
 from ..services.geo import coverage, parse_location
-from ..services import accounts, addresses, audit, cities, claims, deals, delivery_safety, errands, logistics, loyalty, menu3d, payments, plans, platform, push, online_promos, recommendations, referrals, retention, rubro_ui, schedule, search, stamps, tracking, weight
+from ..services import accounts, addresses, audit, cities, claims, deals, delivery_safety, errands, logistics, loyalty, menu3d, mercadopago, payments, plans, platform, push, online_promos, recommendations, referrals, retention, rubro_ui, schedule, search, stamps, tracking, weight
 from ..services.live_map import couriers_online
 from ..services.orders import eta_text, sequence
 from ..services.ratelimit import PersistentRateLimiter, client_ip, order_limiter
@@ -544,6 +544,9 @@ def order_detail(order_id: int, t: str = '', db: Session = Depends(get_db)):
     o = db.scalar(select(Order).options(*ORDER_OPTS).where(Order.id == order_id)) if valid_order_token(t, order_id) else None
     if not o:
         return JSONResponse({'error': 'No encontramos ese pedido.'}, status_code=404)
+    # volvió de pagar con Mercado Pago a la app: se pregunta el estado real (por si el aviso no llegó)
+    if mercadopago.check_pending(db, o):
+        o = db.scalar(select(Order).options(*ORDER_OPTS).where(Order.id == order_id))
     return order_json(o)
 
 
