@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import json
 import logging
+import time
 from datetime import datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlencode, urlsplit
@@ -461,6 +462,51 @@ def reconcile(db: Session, order: Order) -> str | None:
     return sync_payment(db, str(results[0]['id'])) if results else None
 
 
+CHECK_EVERY_SECONDS = 20
+_checked: dict[int, float] = {}
+
+
+def check_pending(db: Session, order: Order, force: bool = False) -> bool:
+    """Si el pedido espera un pago online con el link ya abierto, le pregunta a Mercado Pago cómo está
+    (como mucho una vez cada 20 s por pedido). Es lo mismo que hace el aviso (webhook): sirve si el aviso
+    no llegó o llegó rechazado. force: el local tocó «Verificar pago» (sin esperar los 20 s). No marca nada por su cuenta: el estado sale siempre de la API de Mercado Pago
+    y pasa por los mismos controles (pedido, importe, moneda y cuenta). Hace commit. True si quedó pagado."""
+    if not order_payments.awaiting_online(order) or order.status != OrderStatus.PENDIENTE:
+        return False
+    # con el link abierto (también si un intento se rechazó: puede reintentar con otra tarjeta en el mismo link)
+    if not db.scalar(select(Payment.id).where(Payment.order_id == order.id, Payment.status.in_(('pending', 'rejected'))).limit(1)):
+        return False  # todavía no abrió el link de pago: no hay nada que consultar
+    now = time.monotonic()
+    last = _checked.get(order.id)
+    if not force and last is not None and now - last < CHECK_EVERY_SECONDS:
+        return False
+    if len(_checked) > 5000:
+        _checked.clear()
+    _checked[order.id] = now
+    try:
+        reconcile(db, order)
+        db.commit()
+    except MPError as exc:
+        db.rollback()
+        logger.info('No se pudo consultar el pago del pedido %s: %s', order.id, exc)
+        return False
+    except Exception:  # noqa: BLE001 - quien llama (la app, comandas) no puede romperse por esto
+        db.rollback()
+        logger.exception('Error consultando el pago del pedido %s', order.id)
+        return False
+    return order_payments.is_paid(order)
+
+
+def check_open_payments(db: Session, limit: int = 30) -> int:
+    """Consulta los links de pago abiertos que todavía no vencieron (los vencidos los resuelve expire_stale)."""
+    now = datetime.utcnow()
+    rows = db.scalars(select(Payment).where(Payment.status.in_(('pending', 'rejected')), Payment.preference_id.is_not(None),
+                                            (Payment.expires_at.is_(None)) | (Payment.expires_at >= now))
+                      .order_by(Payment.id.desc()).limit(limit)).all()
+    orders = {p.order_id: p.order for p in rows}
+    return sum(1 for o in orders.values() if check_pending(db, o))
+
+
 def expire_stale(db: Session, now: datetime | None = None) -> int:
     """Cancela los pedidos online que no se pagaron a tiempo (antes, pregunta a Mercado Pago). Hace commit."""
     now = now or datetime.utcnow()
@@ -506,6 +552,7 @@ def expire_stale_throttled(db: Session, every_seconds: int = 60) -> int:
         return 0
     _last_sweep['at'] = now
     try:
+        check_open_payments(db)  # pagos aprobados cuyo aviso no llegó: se liberan sin esperar a que venza el link
         return expire_stale(db, now)
     except Exception:  # noqa: BLE001 - un error de Mercado Pago o de la base no puede frenar comandas
         db.rollback()

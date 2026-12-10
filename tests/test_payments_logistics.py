@@ -1080,6 +1080,104 @@ def test_mp_order_split_and_approved_webhook(env):
     env["paid_order"] = order["id"]
 
 
+def test_mp_paid_in_app_without_webhook_is_released(env):
+    """Pagó con Mercado Pago desde la app y el aviso (webhook) no llegó: al volver a la app se le pregunta
+    a Mercado Pago y el pedido se libera. Rechazado o con otro importe, no."""
+    from app.services import mercadopago
+    fleet_store(); clear_zones(); zone()
+    mp = env["mp"]
+    c = client()
+    order = new_order(c, at=MID, method="mercadopago")
+    token = order["token"]
+    detail = lambda: c.get(f"/api/v1/orders/{order['id']}?t={token}").json()
+    # todavía no abrió el link de pago: no se consulta nada
+    before = len(mp.requests)
+    assert detail()["pay_path"] and len(mp.requests) == before
+    assert c.get(order["pay_path"], follow_redirects=False).status_code in (302, 303)
+    db, o = get_order(order["id"])
+    total = o.total
+    db.close()
+    # rechazado: sigue esperando el pago
+    mp.pay(9401, order["id"], total, status="rejected")
+    mercadopago._checked.clear()
+    assert detail()["pay_path"]
+    db, o = get_order(order["id"])
+    assert o.paid_at is None
+    db.close()
+    # aprobado, sin aviso: al volver a la app queda pagado (el estado sale de la API de Mercado Pago)
+    mp.pay(9402, order["id"], total)
+    mercadopago._checked.clear()
+    d = detail()
+    assert not d["pay_path"]
+    db, o = get_order(order["id"])
+    assert o.paid_at and o.paid_by == "online" and o.payment_status == "approved"
+    db.close()
+    # ya pagado: no se vuelve a consultar
+    before = len(mp.requests)
+    mercadopago._checked.clear()
+    detail()
+    assert len(mp.requests) == before
+
+
+def test_mp_check_is_throttled_and_checks_amount(env):
+    from app.services import mercadopago
+    fleet_store(); clear_zones(); zone()
+    mp = env["mp"]
+    c = client()
+    order = new_order(c, at=MID, method="mercadopago")
+    c.get(order["pay_path"], follow_redirects=False)
+    mp.pay(9501, order["id"], 1)  # pagó otro importe
+    mercadopago._checked.clear()
+    url = f"/api/v1/orders/{order['id']}?t={order['token']}"
+    before = len(mp.requests)
+    c.get(url)
+    asked = len(mp.requests) - before
+    assert asked >= 1
+    c.get(url); c.get(url)
+    assert len(mp.requests) - before == asked  # como mucho una consulta cada 20 s por pedido
+    db, o = get_order(order["id"])
+    assert o.paid_at is None  # el importe no coincide: no se libera
+    db.close()
+    # comandas también lo consulta (por si el cliente no volvió a la app)
+    mp.payments["9501"]["transaction_amount"] = float(o.total)
+    mercadopago._checked.clear()
+    from app.db import SessionLocal
+    with SessionLocal() as db:
+        assert mercadopago.check_open_payments(db) >= 1
+    db, o = get_order(order["id"])
+    assert o.paid_at is not None
+    db.close()
+
+
+def test_store_verify_button_asks_mercadopago(env):
+    """«Verificar pago» del local: no marca nada a mano, le pregunta a Mercado Pago."""
+    fleet_store(); clear_zones(); zone()
+    mp = env["mp"]
+    c = client()
+    order = new_order(c, at=MID, method="mercadopago")
+    c.get(order["pay_path"], follow_redirects=False)
+    a = admin_client()
+    verify = lambda: a.post(f"/admin/orders/{order['id']}/paid", data={"paid": "1"}, headers={"X-Requested-With": "fetch"})
+    r = verify()  # sin pago en Mercado Pago: no se libera
+    assert r.status_code == 409 and "todavía no registra" in r.json()["error"]
+    db, o = get_order(order["id"])
+    assert o.paid_at is None
+    total = o.total
+    db.close()
+    mp.pay(9601, order["id"], total)
+    r = verify()  # pagado en Mercado Pago (sin aviso): se libera al toque, sin esperar los 20 s
+    assert r.status_code == 200 and r.json()["ok"]
+    db, o = get_order(order["id"])
+    assert o.paid_at and o.paid_by == "online" and o.payment_status == "approved"
+    db.close()
+    # y no se puede desmarcar a mano
+    r = a.post(f"/admin/orders/{order['id']}/paid", data={"paid": "0"}, headers={"X-Requested-With": "fetch"})
+    assert r.status_code == 409
+    db, o = get_order(order["id"])
+    assert o.paid_at is not None
+    db.close()
+
+
 def test_mp_rejected_mismatch_and_foreign_payments(env):
     from app.models import AuditLog
     fleet_store(); clear_zones(); zone()

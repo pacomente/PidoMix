@@ -128,7 +128,7 @@ export default function Home() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.mapBg }}>
-      <DriverMap me={position} meStyle={courier.style ?? null} targets={targets} bottomInset={sheetH} path={offer || rideOffer ? null : guide.directions?.geometry} hotspots={!trip && !ride && courier.online ? demand?.hotspots ?? noHotspots : noHotspots}
+      <DriverMap me={position} meStyle={courier.style ?? null} targets={targets} bottomInset={sheetH} path={offer || rideOffer ? null : guide.path} hotspots={!trip && !ride && courier.online ? demand?.hotspots ?? noHotspots : noHotspots}
         follow={follow} recenter={recenter} onUserMove={onUserMove} />
 
       {/* barra superior: menú, ganancias del día y demanda */}
@@ -149,7 +149,7 @@ export default function Home() {
           <View style={{ flex: 1 }}>
             {guide.toStep !== null && guide.step.type !== 'arrive' && <Text style={st.navDist}>En {fmtMeters(guide.toStep)}</Text>}
             <Text style={st.navText} numberOfLines={2}>{guide.step.text}</Text>
-            {!!guide.directions && <Text style={st.navEta}>{Math.max(1, Math.round(guide.directions.minutes))} min · {guide.directions.km.toFixed(1).replace('.', ',')} km{ride ? (ride.status === 'en_viaje' ? ' hasta el destino' : ' hasta el pasajero') : guide.info?.kind === 'store' ? ' hasta el local' : guide.info?.kind === 'customer' ? ' hasta la entrega' : ' hasta la zona'}</Text>}
+            {!!guide.eta && <Text style={st.navEta}>{Math.max(1, Math.round(guide.eta.minutes))} min · {guide.eta.km.toFixed(1).replace('.', ',')} km{ride ? (ride.status === 'en_viaje' ? ' hasta el destino' : ' hasta el pasajero') : guide.info?.kind === 'store' ? ' hasta el local' : guide.info?.kind === 'customer' ? ' hasta la entrega' : ' hasta la zona'}</Text>}
           </View>
         </View>
       )}
@@ -189,12 +189,12 @@ export default function Home() {
         {rideOffer ? (
           <View style={{ paddingHorizontal: 12 }}><RideOfferCard key={rideOffer.id} offer={rideOffer} busy={busy} onAccept={() => rideAct('accept', rideOffer.id)} onReject={() => rideAct('reject', rideOffer.id)} /></View>
         ) : ride ? (
-          <RideSheet key={ride.id} ride={ride} busy={busy} eta={guide.directions ? { minutes: guide.directions.minutes, km: guide.directions.km } : null}
+          <RideSheet key={ride.id} ride={ride} busy={busy} eta={guide.eta}
             onArrive={() => rideAct('arrive', ride.id)} onStart={pin => rideStart(ride.id, pin)} onFinish={() => rideAct('finish', ride.id)} onCancel={reason => rideAct('cancel', ride.id, reason)} />
         ) : offer ? (
           <View style={{ paddingHorizontal: 12 }}><OfferCard key={offer.id} offer={offer} busy={busy} onAccept={() => act('accept', offer.id)} onReject={() => act('reject', offer.id)} /></View>
         ) : trip ? (
-          <TripSheet key={`${trip.order_id}:${trip.stage}`} trip={trip} stops={state.trips ?? []} busy={busy} eta={guide.directions ? { minutes: guide.directions.minutes, km: guide.directions.km } : null}
+          <TripSheet key={`${trip.order_id}:${trip.stage}`} trip={trip} stops={state.trips ?? []} busy={busy} eta={guide.eta}
             onPickup={code => pickup(trip.order_id, code)} onDeliver={pin => deliver(trip.order_id, pin)} onRelease={() => act('release', trip.order_id)} onFail={reason => fail(trip.order_id, reason)} onArrived={() => arrived(trip.order_id)} />
         ) : courier.online ? (
           <View style={[st.bar, hot && st.barHot]}>
