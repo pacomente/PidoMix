@@ -2,6 +2,7 @@ import { Camera, Map, ViewAnnotation, type CameraRef } from '@maplibre/maplibre-
 import { useEffect, useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { useGlidingPoint } from '@/lib/glide';
 import { colors } from '@/lib/theme';
 import type { Tracking } from '@/lib/types';
 
@@ -15,6 +16,7 @@ export function LiveMap({ tracking, mapStyle, full }: { tracking: Tracking; mapS
   const camera = useRef<CameraRef>(null);
   const { courier, store, home, stage } = tracking;
   const pts = [courier, stage === 'to_you' ? null : store, home].filter(Boolean) as P[];
+  const moving = useGlidingPoint(courier);  // se desliza entre una posición y la siguiente, no salta
   const fitKey = `${stage}|${courier ? 1 : 0}`;  // se encuadra al cambiar de etapa, no en cada movimiento
 
   useEffect(() => {
@@ -31,7 +33,7 @@ export function LiveMap({ tracking, mapStyle, full }: { tracking: Tracking; mapS
         <Camera ref={camera} initialViewState={{ center: ll(start), zoom: 14 }} />
         {!!store && stage !== 'to_you' && <ViewAnnotation id="local" lngLat={ll(store)} anchor="center"><View style={st.pin}><Text style={st.emoji}>🏪</Text></View></ViewAnnotation>}
         {!!home && <ViewAnnotation id="casa" lngLat={ll(home)} anchor="center"><View style={st.pin}><Text style={st.emoji}>🏠</Text></View></ViewAnnotation>}
-        {!!courier && <ViewAnnotation id="repartidor" lngLat={ll(courier)} anchor="center"><View style={[st.pin, st.me, !!tracking.avatar && !!tracking.color && { backgroundColor: tracking.color }]}><Text style={st.emoji}>{tracking.avatar || EMOJI[tracking.vehicle] || '🛵'}</Text></View></ViewAnnotation>}
+        {!!moving && <ViewAnnotation id="repartidor" lngLat={ll(moving)} anchor="center"><View style={[st.pin, st.me, !!tracking.avatar && !!tracking.color && { backgroundColor: tracking.color }]}><Text style={st.emoji}>{tracking.avatar || EMOJI[tracking.vehicle] || '🛵'}</Text></View></ViewAnnotation>}
       </Map>
     </View>
   );
