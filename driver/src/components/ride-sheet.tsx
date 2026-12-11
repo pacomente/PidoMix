@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, SlideButton } from '@/components/ui';
 import { km, money } from '@/lib/format';
@@ -16,6 +17,7 @@ export function RideSheet({ ride, busy, eta, onArrive, onStart, onFinish, onCanc
   ride: DriverRide; busy: boolean; eta?: { minutes: number; km: number } | null;
   onArrive: () => void; onStart: (pin: string) => Promise<string | null>; onFinish: () => void; onCancel: (reason: string) => void;
 }) {
+  const insets = useSafeAreaInsets();  // Android de borde a borde: que los botones no queden bajo la barra del sistema
   const c = useColors(), st = useSt(c);
   const { navApp } = usePrefs();
   const [pin, setPin] = useState('');
@@ -46,7 +48,7 @@ export function RideSheet({ ride, busy, eta, onArrive, onStart, onFinish, onCanc
   const target = onBoard ? ride.dropoff : ride.pickup;
 
   return (
-    <View style={st.sheet}>
+    <View style={[st.sheet, { paddingBottom: 18 + insets.bottom }]}>
       <View style={st.grab} />
       <View style={st.steps}>
         <View style={{ flex: 1 }}><View style={[st.stepBar, st.stepOn]} /><Text style={[st.stepTxt, !onBoard && st.stepTxtOn]}>{onBoard ? '✓ Pasajero arriba' : '1 · Buscar pasajero'}</Text></View>

@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router/js-tabs';
 import type { ColorValue } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors } from '@/lib/theme';
 
@@ -12,9 +13,12 @@ const icon = (on: IconName, off: IconName) => {
 };
 
 export default function TabsLayout() {
+  // Android 15+ dibuja la app de borde a borde: la barra de pestañas suma el alto de la barra del sistema
+  // (con una altura fija, React Navigation no lo suma solo y los botones de Android tapaban las pestañas)
+  const insets = useSafeAreaInsets();
   return (
     <Tabs screenOptions={{ tabBarActiveTintColor: colors.brand, tabBarInactiveTintColor: '#9A93A8', headerTitleStyle: { fontWeight: '800', color: colors.ink }, headerTitleAlign: 'center',
-      tabBarLabelStyle: { fontWeight: '800', fontSize: 11.5 }, tabBarStyle: { height: 68, paddingTop: 7, paddingBottom: 9, borderTopColor: colors.line, backgroundColor: '#fff' } }}>
+      tabBarLabelStyle: { fontWeight: '800', fontSize: 11.5 }, tabBarStyle: { height: 68 + insets.bottom, paddingTop: 7, paddingBottom: 9 + insets.bottom, borderTopColor: colors.line, backgroundColor: '#fff' } }}>
       <Tabs.Screen name="index" options={{ title: 'Inicio', headerShown: false, tabBarIcon: icon('home', 'home-outline') }} />
       <Tabs.Screen name="search" options={{ title: 'Buscar', headerShown: false, tabBarIcon: icon('search', 'search-outline') }} />
       <Tabs.Screen name="orders" options={{ title: 'Pedidos', headerShown: false, tabBarIcon: icon('receipt', 'receipt-outline') }} />

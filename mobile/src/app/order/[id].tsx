@@ -538,6 +538,7 @@ const CLAIM_STATUS = { abierto: ['Lo estamos revisando', colors.warn, colors.war
 
 /** "¿Tuviste un problema con tu pedido?": motivo, comentario y una foto opcional (con la cámara). Si ya reclamó, cómo va. */
 function ClaimCard({ claim, orderId, token, onDone }: { claim: OrderClaim; orderId: number; token: string; onDone: () => void }) {
+  const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [text, setText] = useState('');
@@ -604,7 +605,7 @@ function ClaimCard({ claim, orderId, token, onDone }: { claim: OrderClaim; order
       <Modal visible={camera} animationType="slide" onRequestClose={() => setCamera(false)}>
         <View style={{ flex: 1, backgroundColor: '#000' }}>
           <CameraView ref={cam} style={{ flex: 1 }} facing="back" />
-          <View style={st.camBar}>
+          <View style={[st.camBar, { paddingBottom: 24 + insets.bottom }]}>
             <Pressable onPress={() => setCamera(false)} hitSlop={10} accessibilityLabel="Cancelar"><Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>Cancelar</Text></Pressable>
             <Pressable onPress={shoot} style={st.shutter} accessibilityLabel="Sacar foto" />
             <View style={{ width: 70 }} />
