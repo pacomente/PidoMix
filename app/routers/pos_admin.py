@@ -218,6 +218,34 @@ def counter_qr_new(request: Request, db: Session = Depends(get_db)):
 
 # ---------- salón: mesas, promos del mostrador y llamador ----------
 
+def _promos_back(u, s, f, msg='') -> RedirectResponse:
+    """Después de tocar una promo: a la página de Promos del panel o a la de la Caja, según de dónde vino."""
+    if (f.get('from') if f is not None else None) == 'panel':
+        q = [f'store={s.id}'] if u.role == Role.SUPERADMIN and s else []
+        if msg: q.append(f'ok={msg}')
+        return RedirectResponse('/admin/promos' + ('?' + '&'.join(q) if q else ''), 303)
+    return _salon_back(u, s, msg)
+
+
+@router.get('/promos', response_class=HTMLResponse)
+def promos_page(request: Request, db: Session = Depends(get_db)):
+    """Promos por horario (2x1, %, combo) para los pedidos de la app y la web: las carga cualquier local desde su panel.
+    Si además tiene las promos de la Caja, se pueden marcar también para el mostrador."""
+    from ..models import PosPromo, Product, ProductStatus, StoreSection
+    u = guard(request, db)
+    if isinstance(u, RedirectResponse): return u
+    s = _store(request, db, u)
+    if not s: return RedirectResponse('/admin', 303)
+    feats = pos_salon.features(s)
+    promos = db.scalars(select(PosPromo).where(PosPromo.store_id == s.id, *([] if feats['promos'] else [PosPromo.online.is_(True)]))
+                        .order_by(PosPromo.active.desc(), PosPromo.id.desc())).all()
+    products = db.scalars(select(Product).where(Product.store_id == s.id, Product.deleted.is_(False), Product.status == ProductStatus.ACTIVO).order_by(Product.name)).all()
+    sections = db.scalars(select(StoreSection).where(StoreSection.store_id == s.id, StoreSection.active.is_(True)).order_by(StoreSection.display_order)).all()
+    return templates.TemplateResponse(request, 'admin/promos.html', {
+        'user': u, 's': s, 'promos': promos, 'features': feats, 'products': products, 'sections': sections, 'json': json,
+        'kinds': pos_salon.KINDS, 'error': request.session.pop('pos_error', None)})
+
+
 def _salon_back(u, s, msg='') -> RedirectResponse:
     q = [f'store={s.id}'] if u.role == Role.SUPERADMIN and s else []
     if msg: q.append(f'ok={msg}')
@@ -345,8 +373,9 @@ async def promo_add(request: Request, db: Session = Depends(get_db)):
     if isinstance(u, RedirectResponse): return u
     s = _store(request, db, u)
     if not s: return RedirectResponse('/admin', 303)
-    if not pos_salon.has(s, 'promos'): return _back(u, s)
     f = await request.form()
+    counter = pos_salon.has(s, 'promos')  # sin las promos de la Caja, la promo vale solo en la app y la web
+    if not counter and f.get('from') != 'panel': return _back(u, s)
     kind = f.get('kind')
     name = ' '.join(str(f.get('name') or '').split())[:80]
     own_products = {p for p in db.scalars(select(Product.id).where(Product.store_id == s.id, Product.deleted.is_(False)))}
@@ -379,19 +408,19 @@ async def promo_add(request: Request, db: Session = Depends(get_db)):
         problem = 'El horario va de "18:00" a "21:00" (o vacío para todo el día).'
     if problem:
         request.session['pos_error'] = problem
-        return _salon_back(u, s)
+        return _promos_back(u, s, f)
     p = PosPromo(store_id=s.id, name=name, kind=kind, buy=buy if kind == 'nxm' else 2, pay=pay if kind == 'nxm' else 1, value=value if kind != 'nxm' else 0,
                  product_ids=json.dumps(products), section_ids=json.dumps(sections if kind != 'combo' else []), days=days, start=start, end=end,
-                 online=bool(f.get('online')))
+                 online=bool(f.get('online')) or not counter)
     db.add(p)
     db.flush()
     audit.log(db, 'pos.promo_add', 'pos_promo', p.id, user=u, new={'name': name, 'kind': kind}, ip=client_ip(request))
     db.commit()
-    return _salon_back(u, s, 'promo')
+    return _promos_back(u, s, f, 'promo')
 
 
 @router.post('/caja/promos/{pid}')
-def promo_edit(pid: int, request: Request, action: str = Form(''), db: Session = Depends(get_db)):
+def promo_edit(pid: int, request: Request, action: str = Form(''), from_: str = Form('', alias='from'), db: Session = Depends(get_db)):
     from ..models import PosPromo
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return u
@@ -401,12 +430,13 @@ def promo_edit(pid: int, request: Request, action: str = Form(''), db: Session =
     if action == 'delete':
         db.delete(p)
     elif action == 'online':  # también en la app y la web (el descuento lo calcula el servidor)
-        p.online = not p.online
+        if pos_salon.has(s, 'promos'):  # sin la Caja la promo es solo online: no se puede pasar "solo al mostrador"
+            p.online = not p.online
     else:
         p.active = not p.active
     audit.log(db, f'pos.promo_{action or "toggle"}', 'pos_promo', pid, user=u, ip=client_ip(request))
     db.commit()
-    return _salon_back(u, s, 'promo')
+    return _promos_back(u, s, {'from': from_}, 'promo')
 
 
 @router.post('/caja/llamador/nuevo')

@@ -645,3 +645,7 @@ body.lm-fullscreen .admin-sidebar{display:none}body.lm-fullscreen .lm-body{heigh
 .kpi-cmp{display:block;font-size:12.5px;font-weight:700;color:var(--muted,#767287);margin-top:2px}.kpi-cmp.up{color:#11804A}.kpi-cmp.down{color:#C0341F}
 @media (max-width:900px){.live-flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* horarios fuertes en el inicio del panel */
+.strong-hours{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;padding:12px 14px;border-radius:12px;background:var(--accent-soft,#F1EAFE);font-size:14px;line-height:1.45}
+.strong-hours .i{width:18px;height:18px;flex:none;margin-top:2px;color:var(--accent,#6C2BD9)}

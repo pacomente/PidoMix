@@ -89,7 +89,7 @@ export default function Practica() {
         <Text style={st.tipTitle}>{tip.title}</Text>
         <Text style={st.tipText}>{nudge || tip.text}</Text>
       </View>
-      <View style={[st.bottom, { paddingBottom: insets.bottom + (phase === 'offer' ? 12 : 0) }]} onLayout={e => setSheetH(e.nativeEvent.layout.height)}>
+      <View style={[st.bottom, { paddingBottom: phase === 'offer' ? insets.bottom + 12 : 0 }]} onLayout={e => setSheetH(e.nativeEvent.layout.height)}>
         {phase === 'offer' ? (
           <View style={{ paddingHorizontal: 12 }}>
             <OfferCard offer={offer} busy={false} onAccept={() => { playConfirm(); setNudge(null); setPhase('pickup'); }}

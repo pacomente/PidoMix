@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, SlideButton } from '@/components/ui';
 import { seenId, useSeenVersion } from '@/lib/chat-seen';
@@ -180,6 +181,7 @@ export function TripSheet({ trip, stops = [], busy, eta, onPickup, onDeliver, on
   /** «Llegué»: le avisa al cliente que está en la puerta (devuelve el error, o null) */
   onArrived?: () => Promise<string | null>;
 }) {
+  const insets = useSafeAreaInsets();  // Android de borde a borde: que los botones no queden bajo la barra del sistema
   const c = useColors(), st = useSt(c);
   const { navApp } = usePrefs();
   const [open, setOpen] = useState(false);
@@ -205,7 +207,7 @@ export function TripSheet({ trip, stops = [], busy, eta, onPickup, onDeliver, on
   const arrive = async () => { if (!onArrived) return; setArriveErr(await onArrived()); };
 
   return (
-    <View style={st.sheet}>
+    <View style={[st.sheet, { paddingBottom: 18 + insets.bottom }]}>
       <View style={st.grab} />
       <Steps pickup={pickup} st={st} />
       {stops.length > 1 && main && <Stops stops={stops} current={trip.order_id} st={st} c={c} />}

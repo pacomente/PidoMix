@@ -437,7 +437,13 @@ def dashboard(request: Request, db: Session = Depends(get_db)):
     last_week = db.scalar(select(func.coalesce(func.sum(Order.total), 0)).where(
         Order.created_at >= today - timedelta(days=7), Order.created_at < datetime.utcnow() - timedelta(days=7), valid, *of)) or 0
     stats['vs_last_week'] = round((Decimal(today_revenue) - Decimal(last_week)) * 100 / Decimal(last_week)) if last_week else None
-    return templates.TemplateResponse(request, 'admin/dashboard.html', {'user': u, 's': stats, 'top': top, 'recent': recent, 'my_store': my_store, 'week': week_series, 'share_url': share_url,
+    # la semana contra la anterior, y los horarios fuertes de las ultimas 4 semanas (lo que el dueño mira para armar turnos)
+    prev_week = db.scalar(select(func.coalesce(func.sum(Order.total), 0)).where(
+        Order.created_at >= local_day_start_utc(13), Order.created_at < local_day_start_utc(6), valid, *of)) or 0
+    this_week = sum(week.values())
+    stats['week_vs'] = round((Decimal(this_week) - Decimal(prev_week)) * 100 / Decimal(prev_week)) if prev_week else None
+    heat = peak_hours([to_local(c) for (c,) in db.execute(select(Order.created_at).where(Order.created_at >= local_day_start_utc(27), valid, *of))])
+    return templates.TemplateResponse(request, 'admin/dashboard.html', {'heat': heat, 'user': u, 's': stats, 'top': top, 'recent': recent, 'my_store': my_store, 'week': week_series, 'share_url': share_url,
                                                                         'week_total': sum(week.values()), 'hour': local_now().hour, 'losses': losses, 'todo': todo,
                                                                         'signup': signup, 'live': _live_stages(db, of, today)})
 

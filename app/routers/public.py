@@ -760,7 +760,9 @@ def retention_cron(request: Request, db: Session = Depends(get_db)):
     if not settings.retention_cron_token or not hmac.compare_digest(token, settings.retention_cron_token):
         return JSONResponse({"ok": False}, status_code=403)
     r = retention.run(db, public_base(request))
-    return {"ok": True, "recordatorios": r.candidates, "emails": r.emails, "push": r.pushes, "descuentos": r.vouchers}
+    from ..services import loyalty
+    expiring = loyalty.remind_expiring(db)  # "tus puntos vencen el …" (una vez por vencimiento)
+    return {"ok": True, "recordatorios": r.candidates, "emails": r.emails, "push": r.pushes, "descuentos": r.vouchers, "puntos_por_vencer": expiring}
 
 
 @router.get("/novedades/baja", response_class=HTMLResponse)
