@@ -17,8 +17,9 @@ ZERO = Decimal('0')
 
 
 def store_online(db: Session, store) -> list[dict]:
-    """Las promos activas del local que valen online (si tiene la función de promos de la caja)."""
-    if store is None or not pos_salon.has(store, 'promos'):
+    """Las promos activas del local que valen online. Las carga cualquier local desde Panel → Promos
+    (no hace falta tener la Caja: esas son solo de la app y la web)."""
+    if store is None:
         return []
     return [pos_salon.promo_json(p) for p in pos_salon.store_promos(db, store.id) if p.online]
 

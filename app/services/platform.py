@@ -171,6 +171,8 @@ OPTIONS = [
            'Se acredita una vez por año en el mes de su cumpleaños (con el extra de su nivel). 0 = sin regalo. '
            'Para que no se pueda hacer trampa, el cumpleaños se carga una sola vez y el regalo llega si lo cargó hace más de 30 días.', 'loyalty', min=0, max=100_000),
     Option('loyalty_expiry_months', 'int', 12, 'Los puntos vencen a los (meses)', '0 = no vencen.', 'loyalty', min=0, max=120),
+    Option('loyalty_expiry_reminder_days', 'int', 7, 'Avisar los puntos por vencer (días antes)',
+           'Notificación al celular del cliente: "Tus puntos vencen el …". Una sola vez por vencimiento. 0 = no avisar.', 'loyalty', min=0, max=60),
     Option('referral_enabled', 'bool', False, 'Invitá a un amigo',
            'Cada cliente tiene un link propio en Mi cuenta. Cuando un amigo crea su cuenta desde ese link y recibe su primer pedido, los dos ganan puntos. '
            'Necesita los puntos prendidos. Solo cuentas nuevas.', 'loyalty'),

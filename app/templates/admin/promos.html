@@ -1,0 +1,12 @@
+{% extends 'admin/_layout.html' %}
+{% block title %}Promos — Trappi{% endblock %}
+{% block page_title %}Promos por horario{% endblock %}
+{% block content %}
+{% set q = '?store=' ~ s.id if user.role.value == 'SUPERADMIN' else '' %}
+{% if request.query_params.get('ok') == 'promo' %}<div class="flash flash-ok">Promo guardada.</div>{% endif %}
+{% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+{% set from_panel = True %}{% set counter = features.promos %}{% include 'admin/_promos.html' %}
+<script>
+(function(){const k=document.getElementById('promo-kind');if(!k)return;function upd(){document.querySelectorAll('[data-k]').forEach(e=>{e.style.display=e.dataset.k.split(' ').includes(k.value)?'':'none';});}k.addEventListener('change',upd);upd();})();
+</script>
+{% endblock %}

@@ -986,6 +986,7 @@ def test_inicio_y_panel_muestran_lo_que_pasa_ahora(env):
     r = env.post("/api/v1/orders", json={"items": [{"product_id": pid, "quantity": 1}], "delivery_method": "retiro", "first_name": "Eva", "phone": "2914000099"}).json()
     dash = owner().get("/admin").text
     assert "Ahora en tu local" in dash and "Para aceptar" in dash
+    assert "Tu horario más fuerte es el" in dash and "Ver todas las horas" in dash  # horarios fuertes de las últimas 4 semanas
     assert f"#{r['id']} Eva" in dash or "más</li>" in dash  # cada etapa muestra los 3 más viejos (los más urgentes) y «y N más»
     api = TestClient(app).get("/api/v1/home").json()
     assert api["live"]["couriers"] >= 1

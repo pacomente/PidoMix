@@ -98,3 +98,41 @@ def test_happy_hour_con_horario(env):
         assert not [x for x in online_promos.badges(db, s, now=datetime(2026, 11, 18, 1, 0)) if x["name"] == "2x1 en pintas"]
         db.query(PosPromo).filter_by(name="2x1 en pintas").update({"start": None, "end": None})
         db.commit()
+
+
+def test_cualquier_local_carga_promos_por_horario_desde_el_panel(env):
+    """Sin la Caja: Panel → Promos por horario. La promo vale solo en la app y la web, en los días y la franja elegidos."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.db import SessionLocal
+    from app.models import PosPromo, Store
+    from app.services import online_promos
+    sid, ipa = ids()
+    with SessionLocal() as db:
+        db.get(Store, sid).pos_features = "[]"  # el local no tiene la Caja
+        db.commit()
+    c = TestClient(app)
+    assert c.post("/admin/login", data=ADMIN, follow_redirects=False).status_code == 303
+    page = c.get(f"/admin/promos?store={sid}")
+    assert page.status_code == 200 and "Promos por horario" in page.text and "Solo mostrador" not in page.text
+    data = {"from": "panel", "name": "2x1 nocturno", "kind": "nxm", "buy": "2", "pay": "1", "products": [str(ipa)],
+            **{f"day{d}": "on" for d in range(7)}, "start": "20:00", "end": "22:00"}
+    r = c.post(f"/admin/caja/promos?store={sid}", data=data, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/admin/promos")
+    with SessionLocal() as db:
+        p = db.query(PosPromo).filter_by(name="2x1 nocturno").one()
+        assert p.online and p.start == "20:00" and p.end == "22:00"  # sin Caja: siempre online
+        s = db.get(Store, sid)
+        # 21:00 en Argentina (00:00 UTC): vale; 23:00 (02:00 UTC): no
+        on = [b for b in online_promos.badges(db, s, now=datetime(2026, 11, 18, 0, 0)) if b["name"] == "2x1 nocturno"]
+        assert on and on[0]["on"]
+        assert not [b for b in online_promos.badges(db, s, now=datetime(2026, 11, 18, 2, 0)) if b["name"] == "2x1 nocturno"]
+        pid = p.id
+    # sin la Caja no se puede pasar "solo al mostrador" (quedaría sin valer en ningún lado)
+    c.post(f"/admin/caja/promos/{pid}?store={sid}", data={"action": "online", "from": "panel"}, follow_redirects=False)
+    with SessionLocal() as db:
+        assert db.get(PosPromo, pid).online
+    # validaciones: vuelve a la página del panel con el error
+    bad = c.post(f"/admin/caja/promos?store={sid}", data={**data, "name": "Mal", "pay": "2"}, follow_redirects=False)
+    assert bad.headers["location"].startswith("/admin/promos")
+    assert "M tiene que ser menor" in c.get(f"/admin/promos?store={sid}").text

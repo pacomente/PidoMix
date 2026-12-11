@@ -37,6 +37,14 @@ export default function CheckoutScreen() {
     setForm(f => ({ ...f, first_name: f.first_name || account.first_name, last_name: f.last_name || account.last_name, phone: f.phone || account.phone,
       address: f.address || account.address, reference: f.reference || account.reference }));
   }
+  // los datos guardados del cliente pueden llegar un instante después de abrir esta pantalla (al reabrir la app acá):
+  // cuando llegan, completan lo que esté vacío
+  const [filledCustomer, setFilledCustomer] = useState(!!customer.first_name);
+  if (!filledCustomer && customer.first_name) {
+    setFilledCustomer(true);
+    setForm(f => ({ ...f, first_name: f.first_name || customer.first_name, last_name: f.last_name || customer.last_name, phone: f.phone || customer.phone,
+      address: f.address || customer.address, reference: f.reference || customer.reference }));
+  }
   // lo que eligió en la ficha del local (cafetería: «Retiro» de entrada)
   const [method, setMethod] = useState<'delivery' | 'retiro'>(prefs.method ?? 'delivery');
   const [pay, setPay] = useState<PaymentMethod>('efectivo');
@@ -88,8 +96,11 @@ export default function CheckoutScreen() {
   const methods = [...(store?.mp_available ? ['mercadopago'] : []), ...(store?.payment_methods ?? ['efectivo', 'transferencia'])] as PaymentMethod[];
   const hasData = !!form.first_name.trim() && !!form.phone.trim();
   const byWeight = cart.some(l => l.grams);
+  // programado: con el día, no solo la hora ("mañana a las 13:15")
+  const whenDay = sched.find(d => d.values.includes(when));
+  const whenText = when ? `programado: ${whenDay ? `${whenDay.label.charAt(0).toLowerCase()}${whenDay.label.slice(1)} a las ` : ''}${when.slice(11)}` : '';
   const etaText = () => {
-    if (when) return `programado: ${when.slice(11)}`;
+    if (when) return whenText;
     const now = new Date();
     const a = new Date(now.getTime() + (store?.eta_min ?? 30) * 60000), b = new Date(now.getTime() + (store?.eta_max ?? 40) * 60000);
     const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -165,7 +176,7 @@ export default function CheckoutScreen() {
               <Ill e="🏪" size={34} />
               <View style={{ flex: 1 }}>
                 <Text style={st.addrTitle} numberOfLines={1}>Retirás en {store?.name ?? 'el local'}</Text>
-                <Text style={st.addrSub} numberOfLines={1}>{store?.address ? `${store.address} · ` : ''}{when ? `programado: ${when.slice(11)}` : `listo en ${store?.eta_min ?? 20}–${store?.eta_max ?? 30} min`}</Text>
+                <Text style={st.addrSub} numberOfLines={1}>{store?.address ? `${store.address} · ` : ''}{when ? whenText : `listo en ${store?.eta_min ?? 20}–${store?.eta_max ?? 30} min`}</Text>
               </View>
             </View>
           )}

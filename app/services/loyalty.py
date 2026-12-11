@@ -52,8 +52,9 @@ def entries(db: Session, account_id: int) -> list[LoyaltyEntry]:
     return db.scalars(select(LoyaltyEntry).where(LoyaltyEntry.account_id == account_id).order_by(LoyaltyEntry.created_at, LoyaltyEntry.id)).all()
 
 
-def balance(db: Session, account_id: int | None, now: datetime | None = None) -> Balance:
-    """Saldo: lo ganado que no venció menos lo usado (lo usado consume primero lo más viejo)."""
+def balance(db: Session, account_id: int | None, now: datetime | None = None, within_days: int = 30) -> Balance:
+    """Saldo: lo ganado que no venció menos lo usado (lo usado consume primero lo más viejo).
+    expiring: lo que vence en los próximos `within_days` días."""
     b = Balance()
     if not account_id:
         return b
@@ -72,7 +73,7 @@ def balance(db: Session, account_id: int | None, now: datetime | None = None) ->
             take = min(lot[0], need)
             lot[0] -= take
             need -= take
-    soon = now + timedelta(days=30)
+    soon = now + timedelta(days=within_days)
     for left, expires in lots:
         if left <= 0:
             continue
@@ -303,3 +304,41 @@ def summary(db: Session, account) -> dict | None:
             'points': bal.points, 'value': bal.value(cfg['value']), 'expiring': bal.expiring, 'expiring_at': bal.expiring_at,
             'per_point': cfg['per_point'], 'point_value': cfg['value'], 'min': cfg['min'], 'max_pct': cfg['max_pct'], 'months': cfg['months'],
             'history': [{'kind': e.kind, 'points': e.points, 'note': e.note, 'created_at': e.created_at, 'order_id': e.order_id} for e in history]}
+
+
+def remind_expiring(db: Session, now: datetime | None = None, send: bool = True) -> int:
+    """Aviso al celular "tus puntos vencen el …" unos días antes (loyalty_expiry_reminder_days), una sola vez por
+    vencimiento. Es sobre el saldo del propio cliente (no es publicidad): no depende de haber aceptado novedades.
+    Lo corre el cron diario (/tareas/retencion). Hace commit. Devuelve a cuántos clientes se les avisó."""
+    from ..models import ClientAccount
+    from . import push
+    from .formatting import money
+    from .store_hours import to_local
+    cfg = platform.get_all(db)
+    days = int(cfg.get('loyalty_expiry_reminder_days') or 0)
+    if not cfg['loyalty_enabled'] or days <= 0:
+        return 0
+    now = now or datetime.utcnow()
+    value = Decimal(str(cfg['loyalty_point_value']))
+    ids = db.scalars(select(LoyaltyEntry.account_id).where(LoyaltyEntry.points > 0, LoyaltyEntry.expires_at > now,
+                                                          LoyaltyEntry.expires_at <= now + timedelta(days=days)).distinct()).all()
+    sent = 0
+    for aid in ids:
+        acct = db.get(ClientAccount, aid)
+        if acct is None or not acct.active:
+            continue
+        b = balance(db, aid, now, within_days=days)
+        if b.expiring <= 0 or b.expiring_at is None:
+            continue
+        if acct.points_reminded_for and abs((acct.points_reminded_for - b.expiring_at).total_seconds()) < 3600:
+            continue  # ese vencimiento ya se lo avisamos
+        when = to_local(b.expiring_at).strftime('%d/%m')
+        pesos = money((Decimal(b.expiring) * value).quantize(Decimal('0.01')))
+        if send:
+            push.notify_account(db, aid, f'Tus puntos vencen el {when}',
+                                f'Tenés {b.expiring:,} Puntos Trappi ({pesos}) que vencen el {when}. Usalos en tu próximo pedido.'.replace(',', '.'))
+        acct.points_reminded_for = b.expiring_at
+        sent += 1
+    if send:
+        db.commit()
+    return sent

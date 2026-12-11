@@ -71,7 +71,7 @@
 
 <div class="two-col">
   <div class="panel">
-    <div class="panel-header"><h2>Ventas de los últimos 7 días</h2><b class="num">{{ week_total|money }}</b></div>
+    <div class="panel-header"><h2>Ventas de los últimos 7 días</h2><div style="text-align:right"><b class="num">{{ week_total|money }}</b>{% if s.week_vs is not none %}<small class="kpi-cmp {{ 'up' if s.week_vs >= 0 else 'down' }}" style="display:block">{{ '▲' if s.week_vs >= 0 else '▼' }} {{ s.week_vs|abs }}% que la semana anterior</small>{% endif %}</div></div>
     <div class="panel-body">
       <div class="week-chart" role="img" aria-label="Ventas por día de los últimos 7 días">
         {% for d in week %}<div class="wk {{ 'today' if loop.last }}" title="{{ d.date }}: {{ d.revenue|money }}"><span class="wk-val">{{ d.revenue|money if d.revenue else '' }}</span><i style="height:{{ [d.pct, 2]|max }}%"></i><small>{{ d.label }}</small></div>{% endfor %}
@@ -82,6 +82,7 @@
         <div><span>Clientes</span><b>{{ s.customers }}</b></div>
         {% if is_super %}<div><span>Tiendas</span><b>{{ s.stores }}</b></div>{% endif %}
       </div>
+      {% if heat %}<p class="strong-hours"><svg class="i" aria-hidden="true"><use href="#i-chart"/></svg><span>Tu horario más fuerte es el <b>{{ heat.top }}</b> y el día con más pedidos, el <b>{{ heat.best_day }}</b> (últimas 4 semanas). <a href="/admin/reports">Ver todas las horas</a></span></p>{% endif %}
     </div>
   </div>
   <div class="panel">

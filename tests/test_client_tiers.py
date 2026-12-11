@@ -201,3 +201,34 @@ def test_trappi_corrige_el_cumple(env):
         a = db.get(ClientAccount, aid)
         assert (a.birth_day, a.birth_month) == (15, 7) and a.birth_set_at is not None
         assert db.query(AuditLog).filter_by(action="client.birthday").count() == 1
+
+
+def test_aviso_de_puntos_por_vencer(env, monkeypatch):
+    """"Tus puntos vencen el …": una sola vez por vencimiento, solo con puntos que vencen pronto, y se puede apagar."""
+    from app.db import SessionLocal
+    from app.models import LoyaltyEntry
+    from app.services import loyalty, platform, push
+    sent = []
+    monkeypatch.setattr(push, "notify_account", lambda db, aid, title, text, store_slug=None: sent.append((aid, title, text)) or True)
+    aid = account("web@test.local")
+    now = datetime.utcnow()
+    with SessionLocal() as db:
+        db.add(LoyaltyEntry(account_id=aid, kind="adjust", points=180, expires_at=now + timedelta(days=5), note="vence pronto"))
+        db.add(LoyaltyEntry(account_id=aid, kind="adjust", points=500, expires_at=now + timedelta(days=200), note="vence lejos"))
+        db.commit()
+        assert loyalty.remind_expiring(db, now) >= 1
+    mine = [s for s in sent if s[0] == aid]
+    assert len(mine) == 1 and "vencen el" in mine[0][1] and "180 Puntos Trappi" in mine[0][2]
+    with SessionLocal() as db:
+        loyalty.remind_expiring(db, now + timedelta(hours=3))  # el mismo vencimiento no se avisa dos veces
+    assert len([s for s in sent if s[0] == aid]) == 1
+    with SessionLocal() as db:  # pasado ese vencimiento, uno nuevo dentro de la ventana sí se avisa
+        db.add(LoyaltyEntry(account_id=aid, kind="adjust", points=90, expires_at=now + timedelta(days=12), note="otro"))
+        db.commit()
+        loyalty.remind_expiring(db, now + timedelta(days=6))
+    assert len([s for s in sent if s[0] == aid]) == 2
+    with SessionLocal() as db:  # apagado (0 días): no avisa
+        from app.models import Setting
+        db.add(Setting(key="loyalty_expiry_reminder_days", value="0")); db.commit()
+        platform.invalidate()
+        assert loyalty.remind_expiring(db, now + timedelta(days=10)) == 0

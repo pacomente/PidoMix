@@ -321,7 +321,8 @@ function AgainCard({ o, store, onRepeat }: { o: Order; store?: Store; onRepeat: 
       <View style={[st.againIll, { backgroundColor: l.soft }]}><Ill e={l.ills[l.ills.length - 1]} size={38} /></View>
       <View style={{ flex: 1 }}>
         <Text style={st.againStore} numberOfLines={1}>{o.store.name}</Text>
-        <Text style={st.againItems} numberOfLines={1}>{items} · {money(o.total)}</Text>
+        <Text style={st.againItems} numberOfLines={1}>{items}</Text>
+        <Text style={st.againTotal}>{money(o.total)}</Text>
       </View>
       <Pressable style={st.againBtn} onPress={onRepeat} accessibilityRole="button" accessibilityLabel={`Repetir el pedido de ${o.store.name}`}>
         <Text style={st.againBtnText}>Repetir</Text>
@@ -392,6 +393,7 @@ const st = StyleSheet.create({
   againIll: { width: 52, height: 52, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   againStore: { color: colors.ink, fontWeight: '900', fontSize: 16 },
   againItems: { color: colors.muted, fontSize: 13, marginTop: 1 },
+  againTotal: { color: colors.ink, fontWeight: '800', fontSize: 14, marginTop: 2 },
   againBtn: { backgroundColor: colors.brand, borderRadius: 14, paddingHorizontal: 16, height: 40, alignItems: 'center', justifyContent: 'center' },
   againBtnText: { color: '#fff', fontWeight: '900' },
   voucher: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 14, padding: 14, borderRadius: 20, backgroundColor: '#FFF8D6' },
