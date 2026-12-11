@@ -2,13 +2,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Location from 'expo-location';
 import { Stack, router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Ill } from '@/components/kit';
 import { LoginCard } from '@/components/login-card';
 import { Button } from '@/components/ui';
-import { API_URL, api } from '@/lib/api';
+import { api } from '@/lib/api';
+import { payOnline } from '@/lib/pay';
 import { km, money } from '@/lib/format';
 import { getPushTokenQuick } from '@/lib/push';
 import { colors, radius } from '@/lib/theme';
@@ -116,7 +117,7 @@ export default function ErrandScreen() {
       });
       rememberOrder({ id: r.id, token: r.token, store_name: 'Trappi Mandados', created_at: new Date().toISOString(), fromAccount: true });
       router.replace({ pathname: '/order/[id]', params: { id: String(r.id), nuevo: '1' } });
-      if (r.pay_path) Linking.openURL(API_URL + r.pay_path);
+      if (r.pay_path) payOnline(r.pay_path);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No pudimos pedir el mandado.');
     } finally { setBusy(null); }

@@ -12,6 +12,7 @@ import { LiveMap } from '@/components/live-map';
 import { TableTabCard } from '@/components/table-tab';
 import { Button, Chip, Empty, ErrorState, Loading, statusTone, s as ui } from '@/components/ui';
 import { API_URL, api } from '@/lib/api';
+import { payOnline } from '@/lib/pay';
 import { weightLabel } from '@/lib/cart';
 import { money, timeOf } from '@/lib/format';
 import { orderIdFrom, registerOrderPush } from '@/lib/push';
@@ -103,7 +104,7 @@ export default function OrderScreen() {
         <View style={[st.card, { borderColor: '#009EE3', borderWidth: 2 }]}>
           <Text style={st.stepLabel}>Falta pagar</Text>
           <Text style={{ color: colors.ink }}>Tu pedido se confirma cuando Mercado Pago apruebe el pago.</Text>
-          <Button title={`Pagar ${money(o.total)} con Mercado Pago`} onPress={() => Linking.openURL(API_URL + o.pay_path)} style={{ marginTop: 8, backgroundColor: '#009EE3', borderColor: '#009EE3' }} />
+          <Button title={`Pagar ${money(o.total)} con Mercado Pago`} onPress={async () => { await payOnline(o.pay_path!); res.refresh(); }} style={{ marginTop: 8, backgroundColor: '#009EE3', borderColor: '#009EE3' }} />
         </View>
       )}
       {!cancelled && !delivered && !!o.payment && <PaymentCard o={o} />}
