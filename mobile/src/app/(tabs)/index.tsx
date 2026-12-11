@@ -9,6 +9,7 @@ import { Grad, Ill, lookOf } from '@/components/kit';
 import { Carousel, openRubro, ProductTile, Section } from '@/components/market';
 import { BigStoreCard, MiniStoreCard } from '@/components/store-card';
 import { Empty, ErrorState, Loading } from '@/components/ui';
+import { UpdateBanner } from '@/components/update-banner';
 import { api } from '@/lib/api';
 import { weightLabel } from '@/lib/cart';
 import { money } from '@/lib/format';
@@ -133,6 +134,7 @@ export default function HomeScreen() {
         )}
       </Grad>
 
+      <UpdateBanner app={config.data?.app} />
       {current && <CurrentOrder o={current} />}
 
       {/* rubros con ilustración: los más usados en grande */}

@@ -85,6 +85,10 @@ OPTIONS = [
     Option('app_clientes_enabled', 'bool', True, 'App de clientes activa', 'Apagada, la app muestra el mensaje de mantenimiento.', 'apps'),
     Option('app_clientes_message', 'str', MAINTENANCE, 'Mensaje de la app de clientes apagada', section='apps'),
     Option('app_clientes_min_version', 'version', '1.0.0', 'Versión mínima de la app de clientes', 'Las versiones anteriores tienen que actualizar para seguir usándola (ej: 1.2.0).', 'apps'),
+    Option('app_clientes_latest_version', 'version', '', 'Última versión publicada de la app de clientes',
+           'Las versiones anteriores ven un aviso que se puede cerrar: "Hay una versión nueva" con el botón Actualizar (no bloquea). '
+           'Cargala recién cuando Google Play ya la tenga publicada. Vacío: sin aviso.', 'apps'),
+    Option('app_clientes_update_message', 'str', 'Tiene mejoras para pedir y pagar más rápido.', 'Texto del aviso de versión nueva', section='apps'),
     Option('app_clientes_download_url', 'url', PLAY_STORE_URL, 'Link de descarga de la app de clientes', 'Google Play (el cartel "Descargá Trappi" de la web en Android y el botón "Actualizar" de la app).', 'apps'),
     # publicidad de la app en los tickets (pedido hecho por la web y venta en Trappi Caja)
     Option('ticket_app_promo', 'bool', True, 'Publicidad de la app en los tickets',
@@ -454,7 +458,9 @@ def map_style_url(values: dict) -> str:
 def app_status(values: dict, app: str) -> dict:
     """Bloque que consultan las apps al abrir: si están activas, la versión mínima y de dónde bajar la nueva."""
     return {'enabled': values[f'app_{app}_enabled'], 'message': values[f'app_{app}_message'] or MAINTENANCE,
-            'min_version': values[f'app_{app}_min_version'], 'download_url': values[f'app_{app}_download_url']}
+            'min_version': values[f'app_{app}_min_version'], 'download_url': values[f'app_{app}_download_url'],
+            # aviso suave (se puede cerrar): solo la app de clientes lo tiene
+            'latest_version': values.get(f'app_{app}_latest_version') or None, 'update_message': values.get(f'app_{app}_update_message') or None}
 
 
 def courier_pay(values: dict, shipping) -> "Decimal":

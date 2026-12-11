@@ -8,6 +8,8 @@
 #   ANDROID_UPLOAD_KEY_ALIAS         alias de la clave (por defecto: trappi-upload)
 #   ANDROID_UPLOAD_KEY_PASSWORD      contraseña de la clave
 #   PLAY_SERVICE_ACCOUNT_JSON        (opcional) cuenta de servicio de Google Play Console para subirlo solo
+# Con R8 (expo-build-properties en app.json) el código sale optimizado y ofuscado: junto al .aab queda
+# mapping.txt, que se sube en Play Console (Explorador de App Bundle → Descargas) para leer los errores.
 # Cada envío a Play necesita una versión nueva: subí "version" en mobile/app.json (1.10.0 -> 1.10.1).
 name: App para Google Play
 
@@ -126,7 +128,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: trappi-${{ steps.v.outputs.name }}-google-play
-          path: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          path: |
+            mobile/android/app/build/outputs/bundle/release/app-release.aab
+            mobile/android/app/build/outputs/mapping/release/mapping.txt
           retention-days: 30
 
       - name: Subir a Google Play (si está la cuenta de servicio)
@@ -138,5 +142,6 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: ar.trappi.app
           releaseFiles: mobile/android/app/build/outputs/bundle/release/app-release.aab
+          mappingFile: mobile/android/app/build/outputs/mapping/release/mapping.txt
           track: ${{ github.event.inputs.track || 'internal' }}
           status: draft

@@ -70,6 +70,18 @@ def test_apagar_apps_y_web(env):
     assert env.get("/api/v1/home").status_code == 200 and env.get("/").status_code == 200
 
 
+def test_aviso_suave_de_version_nueva(env):
+    cfg = env.get("/api/v1/config").json()
+    assert cfg["app"]["latest_version"] is None  # sin cargar: no hay aviso
+    save(env, app_clientes_latest_version="1.20.3", app_clientes_update_message="Pagás sin salir de la app")
+    cfg = env.get("/api/v1/config").json()
+    assert cfg["app"]["latest_version"] == "1.20.3" and cfg["app"]["update_message"] == "Pagás sin salir de la app"
+    assert env.get("/api/v1/home").status_code == 200  # no bloquea a nadie (eso lo hace la versión mínima)
+    save(env, app_clientes_latest_version="cualquier cosa")
+    assert env.get("/api/v1/config").json()["app"]["latest_version"] is None  # una versión mal escrita no muestra nada
+    save(env, app_clientes_latest_version="")
+
+
 def test_pausar_pedidos(env):
     from app.db import SessionLocal
     from app.models import Product

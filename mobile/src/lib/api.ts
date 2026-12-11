@@ -78,7 +78,8 @@ export const setApiCity = (slug: string | null) => { apiCity = slug; };
 const where = (loc: UserLocation | null) => ({ ...(loc ? { lat: loc.lat, lng: loc.lng } : {}), city: apiCity || undefined });
 
 export type AppConfig = {
-  app: { enabled: boolean; message: string; min_version: string; download_url: string };
+  /** latest_version: la última publicada en Google Play (aviso que se puede cerrar); null sin aviso */
+  app: { enabled: boolean; message: string; min_version: string; download_url: string; latest_version?: string | null; update_message?: string | null };
   ai?: { available: boolean; welcome: string };
   account?: { required: boolean; available: boolean; login_path: string; methods?: 'email'[]; terms_url: string; privacy_url: string; withdrawal_url: string };
   orders: { enabled: boolean; message: string };
