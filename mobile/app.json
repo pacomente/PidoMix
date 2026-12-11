@@ -3,7 +3,7 @@
     "name": "Trappi",
     "slug": "trappi",
     "scheme": "trappi",
-    "version": "1.20.2",
+    "version": "1.20.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -109,7 +109,16 @@
           "recordAudioAndroid": false
         }
       ],
-      "@maplibre/maplibre-react-native"
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false
