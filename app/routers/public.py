@@ -1,4 +1,5 @@
 from decimal import Decimal
+from urllib.parse import urlencode
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.templating import Jinja2Templates
@@ -586,8 +587,14 @@ def checkout_post(request: Request, db: Session = Depends(get_db), first_name: s
     return RedirectResponse(f"/pedido/{order.id}?t={token}", 303)
 
 
+def _app_return(url: str) -> str | None:
+    """La vuelta a la app después de pagar: solo el esquema propio (trappi://, y Expo Go en desarrollo)."""
+    from .accounts_web import allowed_app_redirect
+    return url if url and len(url) <= 300 and allowed_app_redirect(url) else None
+
+
 @router.get("/pedido/{order_id}", response_class=HTMLResponse)
-def order_tracking(order_id: int, request: Request, t: str = "", db: Session = Depends(get_db)):
+def order_tracking(order_id: int, request: Request, t: str = "", vuelta: str = "", db: Session = Depends(get_db)):
     if not valid_order_token(t, order_id): return not_found(request, "No encontramos ese pedido.")
     order = db.scalar(select(Order).options(joinedload(Order.store), selectinload(Order.items), selectinload(Order.events), joinedload(Order.customer), joinedload(Order.coupon), joinedload(Order.review)).where(Order.id == order_id))
     if not order: return not_found(request, "No encontramos ese pedido.")
@@ -597,6 +604,11 @@ def order_tracking(order_id: int, request: Request, t: str = "", db: Session = D
             mercadopago.reconcile(db, order); db.commit()
         except mercadopago.MPError:
             db.rollback()
+    back_to_app = _app_return(vuelta) if request.query_params.get("pago") else None
+    if back_to_app:
+        # pagó desde la app: se cierra la ventana de Mercado Pago y vuelve al pedido (el estado lo lee la app del servidor)
+        sep = "&" if "?" in back_to_app else "?"
+        return RedirectResponse(f"{back_to_app}{sep}{urlencode({'order': order.id})}", 303)
     return templates.TemplateResponse(request, "public/order_success.html", ctx(request, order=order, to_local=to_local, payments=payments,
         mp_ready=payments.awaiting_online(order) and order.status.value == "PENDIENTE" and mercadopago.available_for(db, order.store), token=t,
         # el PIN solo a quien hizo el pedido (desde ese navegador o con su cuenta): el link de seguimiento lo puede tener el local
@@ -624,13 +636,15 @@ def public_base(request: Request) -> str:
 
 
 @router.get("/pedido/{order_id}/pagar")
-def order_pay(order_id: int, request: Request, t: str = "", db: Session = Depends(get_db)):
-    """Manda a pagar a Mercado Pago (crea el link con el Split en el backend)."""
+def order_pay(order_id: int, request: Request, t: str = "", vuelta: str = "", db: Session = Depends(get_db)):
+    """Manda a pagar a Mercado Pago (crea el link con el Split en el backend).
+    vuelta: desde la app, adónde volver al terminar (trappi://pago): la ventana de pago se cierra sola."""
     if not valid_order_token(t, order_id): return not_found(request, "No encontramos ese pedido.")
     order = db.scalar(select(Order).options(joinedload(Order.store), joinedload(Order.customer)).where(Order.id == order_id))
-    back = f"/pedido/{order_id}?t={t}"
+    app_back = _app_return(vuelta)
+    back = f"/pedido/{order_id}?t={t}" + (f"&{urlencode({'vuelta': app_back})}" if app_back else "")
     if not order or not payments.awaiting_online(order) or order.status != OrderStatus.PENDIENTE:
-        return RedirectResponse(back, 303)
+        return RedirectResponse(back + ("&pago=1" if app_back else ""), 303)
     try:
         payment = mercadopago.create_preference(db, order, public_base(request), f"{public_base(request)}{back}&pago=1")
         db.commit()

@@ -1,13 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Ill } from '@/components/kit';
 import { LoginCard } from '@/components/login-card';
 import { Empty } from '@/components/ui';
-import { API_URL, api } from '@/lib/api';
+import { api } from '@/lib/api';
+import { payOnline } from '@/lib/pay';
 import { quoteBody, weightLabel } from '@/lib/cart';
 import { money } from '@/lib/format';
 import { getPushTokenQuick } from '@/lib/push';
@@ -116,7 +117,7 @@ export default function CheckoutScreen() {
       clearCart();
       router.dismissAll();
       router.push({ pathname: '/order/[id]', params: { id: String(res.id), nuevo: '1' } });
-      if (res.pay_path) Linking.openURL(API_URL + res.pay_path);
+      if (res.pay_path) payOnline(res.pay_path);  // se abre encima del pedido; al volver, el pedido se actualiza solo
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No pudimos enviar el pedido.');
     } finally {

@@ -1178,6 +1178,47 @@ def test_store_verify_button_asks_mercadopago(env):
     db.close()
 
 
+def test_pay_from_app_returns_to_the_app(env):
+    """Opción A: el pago se abre en una ventana de la app y, al terminar, vuelve a trappi://pago (se cierra sola)."""
+    from urllib.parse import urlsplit
+    fleet_store(); clear_zones(); zone()
+    mp = env["mp"]
+    c = client()
+    order = new_order(c, at=MID, method="mercadopago")
+    r = c.get(order["pay_path"] + "&vuelta=trappi%3A%2F%2Fpago", follow_redirects=False)
+    assert r.status_code in (302, 303) and r.headers["location"].startswith("https://mp.example/")
+    success = mp.preferences[-1]["back_urls"]["success"]
+    assert "vuelta=trappi%3A%2F%2Fpago" in success and "pago=1" in success
+    db, o = get_order(order["id"]); total = o.total; db.close()
+    mp.pay(9701, order["id"], total)
+    back = urlsplit(success)
+    r = c.get(f"{back.path}?{back.query}", follow_redirects=False)  # Mercado Pago lo manda acá al terminar
+    assert r.status_code == 303 and r.headers["location"] == f"trappi://pago?order={order['id']}"
+    db, o = get_order(order["id"])
+    assert o.paid_at and o.payment_status == "approved"  # ya consultado a Mercado Pago antes de volver
+    db.close()
+    # ya pagado: «Pagar» de nuevo vuelve directo a la app
+    r = c.get(order["pay_path"] + "&vuelta=trappi%3A%2F%2Fpago", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith(f"/pedido/{order['id']}?") and "pago=1" in r.headers["location"]
+
+
+def test_pay_return_only_to_the_app_scheme(env):
+    fleet_store(); clear_zones(); zone()
+    mp = env["mp"]
+    c = client()
+    order = new_order(c, at=MID, method="mercadopago")
+    for bad in ("https%3A%2F%2Fevil.example%2F", "javascript%3Aalert(1)", "%2F%2Fevil.example"):
+        r = c.get(order["pay_path"] + "&vuelta=" + bad, follow_redirects=False)
+        assert r.status_code in (302, 303)
+        assert "vuelta" not in mp.preferences[-1]["back_urls"]["success"] if r.headers["location"].startswith("https://mp.example/") else True
+        token = order["pay_path"].split("t=")[1]
+        r = c.get(f"/pedido/{order['id']}?t={token}&pago=1&vuelta={bad}", follow_redirects=False)
+        assert r.status_code == 200  # no redirige a ningún otro sitio
+    # sin pago=1 tampoco vuelve a la app (no es la vuelta de Mercado Pago)
+    token = order["pay_path"].split("t=")[1]
+    assert c.get(f"/pedido/{order['id']}?t={token}&vuelta=trappi%3A%2F%2Fpago", follow_redirects=False).status_code == 200
+
+
 def test_mp_rejected_mismatch_and_foreign_payments(env):
     from app.models import AuditLog
     fleet_store(); clear_zones(); zone()
