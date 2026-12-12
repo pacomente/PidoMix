@@ -22,6 +22,14 @@ THEMES = (  # (palabra del rubro, clave, color de acento)
     ('farmac', 'farmacia', '#0284C7'), ('bebid', 'bebidas', '#7C3AED'), ('helad', 'heladeria', '#EC4899'),
     ('panad', 'panaderia', '#A16207'), ('cafe', 'cafeteria', '#92400E'),
     ('cervec', 'bar', '#6C2BD9'), ('birra', 'bar', '#6C2BD9'), ('bares', 'bar', '#6C2BD9'), ('pub', 'bar', '#6C2BD9'),
+    # Tiendas: los rubros que no son comida (services/verticals.py los junta en su propia sección)
+    ('ferret', 'ferreteria', '#EA580C'), ('pinturer', 'ferreteria', '#EA580C'), ('electricid', 'ferreteria', '#EA580C'),
+    ('librer', 'libreria', '#2563EB'), ('papeler', 'libreria', '#2563EB'),
+    ('regal', 'regalos', '#DB2777'), ('bazar', 'regalos', '#DB2777'), ('jugueter', 'regalos', '#DB2777'),
+    ('mascot', 'mascotas', '#16A34A'), ('pet shop', 'mascotas', '#16A34A'), ('petshop', 'mascotas', '#16A34A'), ('veterin', 'mascotas', '#16A34A'),
+    ('celular', 'celulares', '#7C3AED'), ('telefon', 'celulares', '#7C3AED'), ('electron', 'celulares', '#7C3AED'), ('comput', 'celulares', '#7C3AED'),
+    ('vivero', 'vivero', '#15803D'), ('florer', 'vivero', '#15803D'), ('jardin', 'vivero', '#15803D'),
+    ('ropa', 'ropa', '#9333EA'), ('indument', 'ropa', '#9333EA'), ('calzad', 'ropa', '#9333EA'), ('deport', 'ropa', '#9333EA'),
 )
 
 

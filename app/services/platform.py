@@ -85,6 +85,10 @@ OPTIONS = [
     Option('app_clientes_enabled', 'bool', True, 'App de clientes activa', 'Apagada, la app muestra el mensaje de mantenimiento.', 'apps'),
     Option('app_clientes_message', 'str', MAINTENANCE, 'Mensaje de la app de clientes apagada', section='apps'),
     Option('app_clientes_min_version', 'version', '1.0.0', 'Versión mínima de la app de clientes', 'Las versiones anteriores tienen que actualizar para seguir usándola (ej: 1.2.0).', 'apps'),
+    Option('market_store_slug', 'str', '', 'Trappi Market: el local de Trappi',
+           'El slug del local propio de Trappi (por ejemplo "trappi-market"). Sale arriba de todo en el inicio de la app, con su diseño noche y lima. Vacío: sin Market.', 'apps'),
+    Option('tiendas_enabled', 'bool', True, 'Sección Tiendas en la app',
+           'Junta los comercios que no son comida (ferretería, librería, regalos, mascotas, celulares, vivero, ropa) en su propia sección del inicio.', 'apps'),
     Option('app_clientes_latest_version', 'version', '', 'Última versión publicada de la app de clientes',
            'Las versiones anteriores ven un aviso que se puede cerrar: "Hay una versión nueva" con el botón Actualizar (no bloquea). '
            'Cargala recién cuando Google Play ya la tenga publicada. Vacío: sin aviso.', 'apps'),

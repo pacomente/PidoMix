@@ -22,12 +22,13 @@ from ..services.checkout import CheckoutError, resolve_discount, place_order, po
 from ..services.formatting import visual
 from ..services.images import cdn
 from ..services.geo import coverage, parse_location
+from ..services import verticals
 from ..services import accounts, addresses, audit, cities, claims, deals, delivery_safety, errands, logistics, loyalty, menu3d, mercadopago, payments, plans, platform, push, online_promos, recommendations, referrals, retention, rubro_ui, schedule, search, stamps, tracking, weight
 from ..services.live_map import couriers_online
 from ..services.orders import eta_text, sequence
 from ..services.ratelimit import PersistentRateLimiter, client_ip, order_limiter
 from ..services.reviews import MAX_TEXT, public_name, rating_summary, refresh_store_rating
-from ..services.store_hours import is_open, open_text, product_closed_text
+from ..services.store_hours import closes_text, is_open, open_text, product_closed_text
 from .public import menu_groups, order_token, valid_order_token
 
 chat_limiter = PersistentRateLimiter('customer-chat', limit=40, window_seconds=300)  # chat con el repartidor
@@ -113,8 +114,11 @@ def store_json(s: Store, loc=None, full=False) -> dict:
         # rubro: catalogo como carta ("menu") o gondola ("grid") y el color de acento del local
         'prep_min': s.prep_minutes,  # para retirar: lo que tarda en prepararlo
         'catalog_style': weight.catalog_style(s), 'rubro': weight.theme(s)['key'], 'accent': weight.theme(s)['accent'],
+        'closes_text': closes_text(s) if open_now else None,  # "Abierto hasta las 02:00"
         'free_shipping_from': num(logistics.free_shipping_from(s)) if logistics.free_shipping_from(s) is not None else None,
     }
+    if verticals.is_market(s):  # Trappi Market: el local de Trappi, con su diseño noche y lima
+        data.update({'market': True, 'rubro': 'market', 'accent': '#160B2E', 'catalog_style': 'grid'})
     if full:
         data.update({'address': s.address, 'lat': s.lat, 'lng': s.lng, 'whatsapp': s.whatsapp})
     return data
@@ -205,6 +209,7 @@ def home(lat: float | None = None, lng: float | None = None, city: str | None = 
     cid = here.id if here else None
     banners = db.scalars(select(Banner).where(Banner.active).order_by(Banner.display_order, Banner.id)).all()
     store_cats = db.scalars(select(StoreCategory).where(StoreCategory.active).order_by(StoreCategory.name)).all()
+    tiendas_on = bool(platform.get_all(db).get('tiendas_enabled', True))
     cats = db.scalars(select(Category).where(Category.active).order_by(Category.display_order, Category.name)).all()
     stores = db.scalars(select(Store).options(*STORE_OPTS).where(plans.visible_clause(), cities.store_clause(cid)).order_by(Store.featured.desc(), Store.name).limit(30)).all()
     promos = db.scalars(select(Product).options(*PRODUCT_OPTS).where(Product.status == ProductStatus.ACTIVO, plans.visible_product_clause(), cities.product_clause(cid), Product.previous_price.is_not(None), Product.previous_price > Product.price).order_by(Product.featured.desc(), Product.display_order).limit(10)).all()
@@ -214,7 +219,9 @@ def home(lat: float | None = None, lng: float | None = None, city: str | None = 
         store_items.sort(key=lambda s: (not s['coverage']['delivers'], s['coverage']['distance_km'] is None, s['coverage']['distance_km'] or 0))
     return {
         'banners': [{'id': b.id, 'title': b.title, 'subtitle': b.subtitle, 'image_url': cdn(b.image_url, 'banner'), 'button_text': b.button_text, 'link': b.link} for b in banners],
-        'store_categories': [{'id': c.id, 'name': c.name, 'emoji': visual(c.name)['emoji'], **weight.theme_for(f'{c.slug} {c.name}')} for c in store_cats],
+        # los rubros de Tiendas (ferretería, librería…) tienen su propia sección: no se repiten en la grilla de rubros
+        'store_categories': [{'id': c.id, 'name': c.name, 'emoji': visual(c.name)['emoji'], **weight.theme_for(f'{c.slug} {c.name}')} for c in store_cats
+                             if not (tiendas_on and verticals.tienda_key(c))],
         'categories': [{'id': c.id, 'slug': c.slug, 'name': c.name, 'image_url': cdn(c.image_url, 'category'), **{k: visual(c.name, default='🍽️')[k] for k in ('emoji', 'hue')}} for c in cats],
         'promos': [product_json(p, with_store=True) for p in promos],
         'popular': [product_json(p, with_store=True) for p in popular],  # lo mas pedido (destacados primero)
@@ -222,6 +229,9 @@ def home(lat: float | None = None, lng: float | None = None, city: str | None = 
         'city': city_json(here) if here else None,
         'cities': [city_json(c) for c in cities.all_cities(db)] if cities.multi(db) else [],  # para el selector (con una sola, vacio)
         'live': {'couriers': couriers_online(db, here)},  # cuántos repartidores conectados (solo el número)
+        # Trappi Market (el local de Trappi) y Tiendas (los rubros que no son comida): las dos entradas de arriba del inicio
+        'market': (lambda m: store_json(m, loc) if m else None)(verticals.market_store(db, cid, STORE_OPTS)),
+        'tiendas': (lambda n: {'count': n} if n else None)(len(verticals.tienda_stores(db, cid))),
     }
 
 
@@ -243,6 +253,27 @@ def stores(q: str = '', category_id: int | None = None, lat: float | None = None
     elif sort == 'rapidos':
         rows.sort(key=lambda s: s['eta_min'])
     return {'stores': rows}
+
+
+@router.get('/tiendas')
+def tiendas(category_id: int | None = None, lat: float | None = None, lng: float | None = None, city: str | None = None, db: Session = Depends(get_db)):
+    """Tiendas: los comercios que no son comida (ferretería, librería, regalos…), con sus rubros para filtrar.
+    Abiertos primero; después los que abren más tarde."""
+    loc = loc_from(lat, lng)
+    here = city_for(db, city, loc)
+    cid = here.id if here else None
+    every = verticals.tienda_stores(db, cid, STORE_OPTS)
+    keys = verticals.tienda_category_ids(db)
+    count: dict[int, int] = {}
+    for st in every:
+        count[st.store_category_id] = count.get(st.store_category_id, 0) + 1
+    cats = {st.store_category_id: st.store_category for st in every if st.store_category}
+    rubros = [{'id': i, 'name': c.name, 'key': keys[i], 'label': verticals.TIENDA_RUBROS[keys[i]][0], 'emoji': verticals.TIENDA_RUBROS[keys[i]][1], 'count': count[i]}
+              for i, c in sorted(cats.items(), key=lambda x: (-count[x[0]], x[1].name))]
+    chosen = [st for st in every if category_id is None or st.store_category_id == category_id]
+    rows = with_discounts(db, [store_json(st, loc) for st in chosen])
+    rows.sort(key=lambda r: (not r['is_open'],))
+    return {'rubros': rubros, 'stores': rows}
 
 
 @router.get('/stores/{slug}')

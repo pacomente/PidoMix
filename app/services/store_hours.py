@@ -74,6 +74,24 @@ def open_text(store) -> str:
     return "Cerrado por ahora"
 
 
+def closes_text(store) -> str | None:
+    """Abierto ahora: hasta qué hora ("Abierto hasta las 02:00"). None si está cerrado o no tiene horario cargado."""
+    if not is_open(store):
+        return None
+    now = local_now()
+    current = now.strftime("%H:%M")
+    for day in (now.weekday(), (now.weekday() - 1) % 7):  # el turno de anoche que cruza la medianoche
+        for h in store.hours:
+            if h.weekday != day or h.closed:
+                continue
+            crosses = h.open_time > h.close_time
+            if day == now.weekday() and ((not crosses and h.open_time <= current <= h.close_time) or (crosses and current >= h.open_time)):
+                return f"Abierto hasta las {h.close_time}"
+            if day != now.weekday() and crosses and current <= h.close_time:
+                return f"Abierto hasta las {h.close_time}"
+    return None
+
+
 def product_closed_text(product, at: datetime | None = None) -> str | None:
     """Si el producto esta en una seccion con franja horaria y ahora (o a la hora programada) no se pide: el motivo."""
     sec = getattr(product, "section", None)
