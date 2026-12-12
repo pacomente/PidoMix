@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+{{ csrf_meta() }}
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#160B2E">
+<title>Armar #{{ o.id }} — Trappi Market</title>
+<link rel="icon" type="image/png" href="/static/icons/comandas-192.png?v={{ ASSET_VERSION }}">
+<link rel="stylesheet" href="/static/css/market.css?v={{ ASSET_VERSION }}">
+</head>
+<body class="mk-pick">
+{% macro money(v) %}${{ '{:,.0f}'.format(v).replace(',', '.') }}{% endmacro %}
+<header class="mp-hd">
+  <div class="mp-row">
+    <a class="mp-back" href="/admin/comandas" aria-label="Volver al tablero">‹</a>
+    <div class="mp-title"><b>#{{ o.id }}</b><span>{{ o.customer.first_name if o.customer else 'Cliente' }} · {{ o.items|sum(attribute='quantity') }} productos · {{ {'mercadopago': 'Mercado Pago', 'efectivo': 'Efectivo', 'transferencia': 'Transferencia'}.get(o.payment_method, o.payment_method|capitalize) }}</span></div>
+    <span class="mp-timer" id="timer" data-start="{{ started.isoformat() }}Z" data-target="{{ target }}">0:00</span>
+  </div>
+  <div class="mp-bar"><i id="bar" style="width:{{ p.pct }}%"></i></div>
+  <p class="mp-sub" id="sub">{{ p.done }} de {{ p.total }} listos · objetivo {{ target }} min</p>
+</header>
+
+<main class="mp-body">
+  {% if not editable %}<p class="mp-closed">Este pedido ya no se está armando ({{ o.status.value|human }}).</p>{% endif %}
+  {% if o.notes %}<p class="mp-note">✏️ {{ o.notes }}</p>{% endif %}
+  {% if o.call_if_missing %}<p class="mp-note">📞 Si falta algo, el cliente pidió que lo llamen{% if o.customer and o.customer.phone %}: <a href="tel:{{ o.customer.phone }}">{{ o.customer.phone }}</a>{% endif %}</p>{% endif %}
+  {% for g in groups %}
+  <h2 class="mp-sec {{ 'cold' if g.cold }}">{% if g.cold %}❄ {% endif %}{{ g.label }}</h2>
+  {% for row in g['items'] %}{% set it = row['item'] %}
+  <div class="mp-it {{ 'done' if it.picked }} {{ 'miss' if it.missing }}" data-id="{{ it.id }}" data-code="{{ row.barcode or '' }}">
+    <button type="button" class="mp-main" data-act="toggle" {{ 'disabled' if not editable }} aria-label="{{ it.quantity }} {{ it.product_name }}: marcar en la bolsa">
+      {% if row.image %}<img class="mp-img" src="{{ row.image }}" alt="" loading="lazy">{% else %}{% set v = visual(it.product_name, g.name, default='🛒') %}{{ ill(v.emoji, 40, 'mp-img') }}{% endif %}
+      <span class="mp-txt"><b>{{ row.name }}</b>{% if it.modifiers_text %}<small>+ {{ it.modifiers_text }}</small>{% endif %}<small class="mp-miss-t">⚠ No hay</small></span>
+      <span class="mp-q">×{{ it.quantity }}</span>
+      <span class="mp-ck" aria-hidden="true"></span>
+    </button>
+    {% if editable %}<button type="button" class="mp-falta" data-act="missing">{{ 'Hay' if it.missing else 'Falta' }}</button>{% endif %}
+  </div>
+  {% endfor %}{% endfor %}
+</main>
+
+{% if editable %}
+<footer class="mp-foot">
+  <label class="mp-scan k-btn" title="Escanear con la cámara o con un lector">▦ Escanear<input type="text" id="scan" inputmode="none" autocomplete="off" aria-label="Código de barras"></label>
+  <form method="post" action="/admin/orders/{{ o.id }}/status" id="ready">{{ csrf_input() }}<input type="hidden" name="status" value="LISTO"><input type="hidden" name="back" value="/admin/comandas">
+    <button class="mp-ready" id="ready-btn" {{ 'disabled' if o.status.value != 'PREPARANDO' }}>Bolsa lista ({{ p.done }}/{{ p.total }})</button></form>
+</footer>
+{% endif %}
+<div id="toast" role="status" aria-live="polite"></div>
+<video id="cam" playsinline muted hidden></video>
+<script>
+(function () {
+  const csrf = () => (document.querySelector('meta[name=csrf-token]') || {}).content || '';
+  const $ = (id) => document.getElementById(id);
+  const total = {{ p.total }}, orderId = {{ o.id }};
+  function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
+  function paint(done) {
+    $('bar').style.width = Math.round(100 * done / (total || 1)) + '%';
+    $('sub').textContent = done + ' de ' + total + ' listos · objetivo {{ target }} min';
+    const b = $('ready-btn'); if (b) b.textContent = 'Bolsa lista (' + done + '/' + total + ')';
+    if (b) b.classList.toggle('all', done === total);
+  }
+  function send(row, action) {
+    const fd = new FormData(); fd.set('action', action); fd.set('csrf_token', csrf());
+    row.classList.add('busy');
+    return fetch('/admin/comandas/armar/' + orderId + '/item/' + row.dataset.id, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf() } })
+      .then(r => r.json().catch(() => ({ ok: false })))
+      .then(d => {
+        if (!d.ok) { toast(d.error || 'No se pudo guardar.'); return; }
+        row.classList.toggle('done', action === 'pick'); row.classList.toggle('miss', action === 'missing');
+        const f = row.querySelector('.mp-falta'); if (f) f.textContent = action === 'missing' ? 'Hay' : 'Falta';
+        if (navigator.vibrate) navigator.vibrate(30);
+        paint(d.done);
+      }).catch(() => toast('Sin conexión. Probá de nuevo.')).finally(() => row.classList.remove('busy'));
+  }
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]'); if (!btn || btn.disabled) return;
+    const row = btn.closest('.mp-it');
+    if (btn.dataset.act === 'missing') send(row, row.classList.contains('miss') ? 'reset' : 'missing');
+    else send(row, row.classList.contains('done') || row.classList.contains('miss') ? 'reset' : 'pick');
+  });
+  // "Bolsa lista": pasa a Listos; si quedó algo sin tildar, se pregunta antes
+  const form = $('ready');
+  if (form) form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const left = document.querySelectorAll('.mp-it:not(.done):not(.miss)').length, miss = document.querySelectorAll('.mp-it.miss').length;
+    if (left && !confirm('Faltan tildar ' + left + ' productos. ¿La bolsa está lista igual?')) return;
+    if (miss && !confirm('Hay ' + miss + ' producto(s) que no había. ¿Ya le avisaste al cliente?')) return;
+    fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
+      .then(r => r.json().catch(() => ({ ok: false })))
+      .then(d => { if (d.ok) location.href = '/admin/comandas'; else toast(d.error || 'No se pudo marcar lista.'); })
+      .catch(() => toast('Sin conexión. Probá de nuevo.'));
+  });
+  // Escanear: un lector USB/Bluetooth escribe el código y Enter; en el celular, la cámara (si el navegador lo permite)
+  function scanned(code) {
+    code = (code || '').trim(); if (!code) return;
+    const row = [...document.querySelectorAll('.mp-it')].find(r => r.dataset.code === code && !r.classList.contains('done'));
+    if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); send(row, 'pick'); }
+    else toast([...document.querySelectorAll('.mp-it')].some(r => r.dataset.code === code) ? 'Ese ya está en la bolsa.' : 'Ese producto no es de este pedido.');
+  }
+  const scan = $('scan');
+  if (scan) {
+    scan.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); scanned(scan.value); scan.value = ''; } });
+    scan.closest('label').addEventListener('click', () => {
+      if (!('BarcodeDetector' in window) || !navigator.mediaDevices) { scan.focus(); toast('Usá el lector: escaneá el producto.'); return; }
+      const cam = $('cam'), det = new window.BarcodeDetector();
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then(stream => {
+        cam.srcObject = stream; cam.hidden = false; cam.play();
+        const stop = () => { stream.getTracks().forEach(t => t.stop()); cam.hidden = true; };
+        cam.onclick = stop;
+        const look = () => det.detect(cam).then(codes => { if (codes.length) { stop(); scanned(codes[0].rawValue); } else if (!cam.hidden) requestAnimationFrame(look); }).catch(stop);
+        look();
+      }).catch(() => { scan.focus(); toast('Sin cámara: usá el lector.'); });
+    });
+  }
+  // Reloj del armado: verde, ámbar en el último minuto, rojo pasado el objetivo
+  const t = $('timer'), start = Date.parse(t.dataset.start), target = Number(t.dataset.target) * 60;
+  function tick() { const s = Math.max(0, Math.floor((Date.now() - start) / 1000)); t.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    t.classList.toggle('warn', s >= target - 60 && s < target); t.classList.toggle('late', s >= target); }
+  tick(); setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>

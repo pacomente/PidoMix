@@ -119,7 +119,8 @@
   setInterval(updateTimers, 15000);
 
   // ---- vista: mostrador (columnas) o cocina (comandas en fila, fondo claro) ----
-  let vista = store.get('vista', 'mostrador');
+  const market = !!document.body.dataset.market; // Trappi Market: tablero de armado, sin vista cocina
+  let vista = market ? 'mostrador' : store.get('vista', 'mostrador');
   function setVista(v) {
     vista = v; store.set('vista', v);
     document.documentElement.classList.toggle('kds', v === 'cocina');
@@ -237,6 +238,7 @@
       .then(r => r.json().catch(() => ({ ok: false })))
       .then(d => {
         if (!d.ok) toast(d.error || 'No se pudo actualizar el pedido.');
+        else if (d.url && window.innerWidth < 700) { location.href = d.url; return null; } // Market en el celular: directo al armado
         else if (form.dataset.status === 'CONFIRMADO' && opts.print) printTicket(form.dataset.order);
         if (d.ok && form.classList.contains('js-bump') && /^listo$/i.test(form.dataset.status)) {
           last = { url: form.action, back: form.dataset.back, label: form.dataset.label }; store.set('last', last);
@@ -257,7 +259,7 @@
       if (!st.dataset.station) stations.clear(); else stations.has(st.dataset.station) ? stations.delete(st.dataset.station) : stations.add(st.dataset.station);
       store.set('stations', [...stations]); applyStations(); numberTickets();
     }
-    const vb = e.target.closest('[data-vista]'); if (vb) setVista(vb.dataset.vista);
+    const vb = e.target.closest('[data-vista]'); if (vb && !market) setVista(vb.dataset.vista);
     if (e.target.closest('#vista-btn')) setVista(vista === 'cocina' ? 'mostrador' : 'cocina');
     if (e.target.closest('#kd-recall')) recall();
     const zb = e.target.closest('[data-zoom]');

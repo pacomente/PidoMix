@@ -1,0 +1,144 @@
+"""Trappi Market: tablero de armado y armado producto por producto desde el celular."""
+import os
+import sys
+
+import pytest
+
+
+@pytest.fixture(scope="module")
+def env(tmp_path_factory):
+    db_path = tmp_path_factory.mktemp("picking") / "picking.db"
+    os.environ["DATABASE_URL"] = f"sqlite:///{db_path}"
+    os.environ["ENVIRONMENT"] = "development"
+    for name in [m for m in sys.modules if m == "app" or m.startswith("app.")]:
+        del sys.modules[name]
+    from fastapi.testclient import TestClient
+    from app import seed
+    from app.db import Base, SessionLocal, engine
+    from app.main import app
+    from app.models import Product, Role, Store, StoreSection, User
+    from app.services.auth import hash_password
+    Base.metadata.create_all(engine)
+    seed.ADMIN_EMAIL = "admin@test.local"
+    seed.settings.admin_password = "TestOnly-123!"
+    seed.run_seed()
+    with SessionLocal() as db:
+        store = db.query(Store).filter_by(slug="burger-mix").one()
+        other = Store(name="Otro local", slug="otro-local"); db.add(other); db.flush()
+        db.add(User(email="market@test.local", password_hash=hash_password("Market-1234"), role=Role.STORE_ADMIN, store_id=store.id, active=True))
+        db.add(User(email="otro@test.local", password_hash=hash_password("Otro-12345"), role=Role.STORE_ADMIN, store_id=other.id, active=True))
+        hielo = StoreSection(store_id=store.id, name="Hielo", display_order=0)
+        db.add(hielo); db.flush()
+        db.add(Product(store_id=store.id, section_id=hielo.id, name="Hielo 2 kg", price=1500, barcode="779000000001"))
+        db.commit()
+    yield TestClient(app)
+    engine.dispose()
+
+
+def login(email, password):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    assert c.post("/admin/login", data={"email": email, "password": password}, follow_redirects=False).status_code == 303
+    return c
+
+
+def market(slug):
+    from app.db import SessionLocal
+    from app.models import Setting
+    from app.services import platform
+    with SessionLocal() as db:
+        row = db.query(Setting).filter_by(key="market_store_slug").first()
+        if row: row.value = slug
+        else: db.add(Setting(key="market_store_slug", value=slug))
+        db.commit()
+    platform.invalidate()
+
+
+def new_order(env):
+    from app.db import SessionLocal
+    from app.models import Product, Store
+    with SessionLocal() as db:
+        sid = db.query(Store).filter_by(slug="burger-mix").one().id
+        prods = db.query(Product).filter_by(store_id=sid, deleted=False).order_by(Product.id).all()
+        hielo = next(p.id for p in prods if p.name == "Hielo 2 kg")
+        other = next(p.id for p in prods if p.name != "Hielo 2 kg")
+    r = env.post("/api/v1/orders", json={"items": [{"product_id": hielo, "quantity": 1}, {"product_id": other, "quantity": 2}],
+                                         "delivery_method": "retiro", "first_name": "Lucía", "phone": "2914000000"})
+    assert r.status_code == 200, r.text
+    return r.json()["id"]
+
+
+def items(oid):
+    from app.db import SessionLocal
+    from app.models import Order
+    with SessionLocal() as db:
+        o = db.get(Order, oid)
+        return o.status.value, [(it.id, it.product_name, it.picked, it.missing) for it in o.items]
+
+
+def test_local_comun_sigue_con_su_comandera(env):
+    market("")
+    c = login("market@test.local", "Market-1234")
+    html = c.get("/admin/comandas").text
+    assert 'data-vista="cocina"' in html and "Market · Armado" not in html
+    oid = new_order(env)
+    assert c.post(f"/admin/comandas/armar/{oid}/empezar").status_code == 404
+    assert c.get(f"/admin/comandas/armar/{oid}", follow_redirects=False).status_code == 303
+
+
+def test_armado_del_market_de_punta_a_punta(env):
+    market("burger-mix")
+    c = login("market@test.local", "Market-1234")
+    oid = new_order(env)
+    page = c.get("/admin/comandas").text
+    assert "Market · Armado" in page and 'data-vista="cocina"' not in page
+    assert "Empezar a armar" in page and f"#{oid}" in page and "Lleva frío" in page
+
+    # empezar: se acepta y pasa a armando en un solo toque
+    r = c.post(f"/admin/comandas/armar/{oid}/empezar").json()
+    assert r["ok"] and r["url"] == f"/admin/comandas/armar/{oid}"
+    status, rows = items(oid)
+    assert status == "PREPARANDO"
+
+    # la lista del celular: por pasillo y lo frío al final
+    html = c.get(f"/admin/comandas/armar/{oid}").text
+    assert "Hielo 2 kg" in html and "Heladera" in html
+    assert html.index("Heladera") > html.index("Pasillo 1")
+    assert 'data-code="779000000001"' in html
+
+    hielo = next(i for i in rows if i[1] == "Hielo 2 kg")[0]
+    other = next(i for i in rows if i[1] != "Hielo 2 kg")[0]
+    d = c.post(f"/admin/comandas/armar/{oid}/item/{other}", data={"action": "pick"}).json()
+    assert d == {"ok": True, "done": 1, "total": 2, "missing": 0}
+    d = c.post(f"/admin/comandas/armar/{oid}/item/{hielo}", data={"action": "missing"}).json()
+    assert d["done"] == 2 and d["missing"] == 1
+    board = c.get("/admin/comandas/board").text
+    assert "No hay" in board and "Hielo 2 kg" in board and "1 de 2" in board
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{hielo}", data={"action": "borrar"}).status_code == 409
+
+    # volver atrás un tilde
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{hielo}", data={"action": "reset"}).json()["missing"] == 0
+
+    # bolsa lista: pasa a Listos y ya no se puede tildar
+    r = c.post(f"/admin/orders/{oid}/status", data={"status": "LISTO", "back": "/admin/comandas"}, headers={"X-Requested-With": "fetch"})
+    assert r.json()["ok"]
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{other}", data={"action": "reset"}).status_code == 409
+    assert "ya no se está armando" in c.get(f"/admin/comandas/armar/{oid}").text
+    assert "Faltantes hoy" in c.get("/admin/comandas/board").text
+
+
+def test_otro_local_no_toca_pedidos_del_market(env):
+    market("burger-mix")
+    oid = new_order(env)
+    c = login("otro@test.local", "Otro-12345")
+    assert c.post(f"/admin/comandas/armar/{oid}/empezar").status_code == 404
+    _, rows = items(oid)
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{rows[0][0]}", data={"action": "pick"}).status_code == 409
+    assert items(oid)[0] == "PENDIENTE"
+
+
+def test_frio_por_seccion_o_por_nombre():
+    from app.services.picking import is_cold
+    assert is_cold("Hielo") and is_cold("Bebidas", "Helado de dulce de leche") and is_cold("Lácteos")
+    assert not is_cold("Snacks", "Papas fritas 150 g")

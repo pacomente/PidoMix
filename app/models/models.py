@@ -579,6 +579,9 @@ class OrderItem(Base):
     weight_grams: Mapped[Optional[int]] = mapped_column(Integer)  # producto por peso: cuanto pidio (unit_price ya es el de ese peso)
     price_per_kg: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2))  # por peso: el precio por kg con extras, fijo al pedir
     weight_real_grams: Mapped[Optional[int]] = mapped_column(Integer)  # por peso: lo que peso al prepararlo (lo carga el local)
+    # Trappi Market: armado del pedido (ya esta en la bolsa / no habia)
+    picked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    missing: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     order: Mapped[Order] = relationship(back_populates="items")
     product: Mapped[Optional["Product"]] = relationship(lazy="select")
 

@@ -12,11 +12,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from ..db import get_db
-from ..models import DeliveryOffer, ModifierGroup, ModifierOption, Order, OrderMessage, Product, ProductStatus, Role, Store, StorePushSubscription, StoreSection, StoreStatus
-from ..services import audit, dispatch, platform, owner_alerts, pos, pos_salon, schedule, webpush
+from ..models import DeliveryOffer, ModifierGroup, ModifierOption, Order, OrderMessage, OrderStatus, Product, ProductStatus, Role, Store, StorePushSubscription, StoreSection, StoreStatus
+from ..services import audit, dispatch, picking, platform, owner_alerts, pos, pos_salon, push, schedule, verticals, webpush
 from ..services.stock import restock
 from ..services.ratelimit import client_ip
-from ..services.orders import FINAL, advance, ready_at
+from ..services.orders import FINAL, advance, ready_at, set_status
 from ..services.store_hours import to_local
 from .admin import ORDER_CARD, _order_scope, can_manage_store, courier_options, guard, templates
 
@@ -161,7 +161,9 @@ def comandas(request: Request, db: Session = Depends(get_db)):
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return u
     store = db.scalar(select(Store).options(joinedload(Store.hours)).where(Store.id == u.store_id)) if u.role != Role.SUPERADMIN and u.store_id else None
-    return templates.TemplateResponse(request, 'admin/comandas.html', {**_board_context(db, u), 'store': store})
+    if verticals.is_market(store):
+        return templates.TemplateResponse(request, 'admin/comandas.html', {**_market_context(db, u), 'store': store, 'market': True})
+    return templates.TemplateResponse(request, 'admin/comandas.html', {**_board_context(db, u), 'store': store, 'market': False})
 
 
 @router.get('/board', response_class=HTMLResponse)
@@ -169,10 +171,94 @@ def comandas_board(request: Request, vista: str = '', db: Session = Depends(get_
     """Solo las tarjetas: la pantalla las vuelve a pedir cuando cambia algun pedido. vista=cocina: comandas en fila (KDS)."""
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return Response(status_code=401)
+    if _market_store(db, u):  # Trappi Market: tablero de armado (sin vista cocina)
+        response = templates.TemplateResponse(request, 'admin/_market_board.html', _market_context(db, u))
+        response.headers['Cache-Control'] = 'no-store'
+        return response
     page = 'admin/_comandas_kds.html' if vista == 'cocina' else 'admin/_comandas_board.html'
     response = templates.TemplateResponse(request, page, _board_context(db, u))
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+# ---- Trappi Market: tablero de armado y armado desde el celular ----
+def _market_store(db: Session, u):
+    if u.role == Role.SUPERADMIN or not u.store_id:
+        return None
+    store = db.get(Store, u.store_id)
+    return store if verticals.is_market(store) else None
+
+
+def _market_context(db: Session, u):
+    ctx = _board_context(db, u)
+    nuevos, armando, listos = ctx['columns']
+    ctx.update({'mk_new': nuevos['orders'], 'mk_picking': armando['orders'], 'mk_ready': listos['orders'], 'mk_on_way': listos['on_way'],
+                'pk': {o.id: _picking_info(o) for o in nuevos['orders'] + armando['orders']},
+                'mstats': picking.stats(db, u.store_id), 'target': picking.TARGET_MINUTES})
+    return ctx
+
+
+def _picking_info(o: Order) -> dict:
+    """Avance del armado y su reloj: arranca al pasar a "armando" y apunta a TARGET_MINUTES."""
+    p = picking.progress(o)
+    p['started'] = _status_since(o, 'PREPARANDO') or o.confirmed_at or o.created_at
+    p['due'] = p['started'] + timedelta(minutes=picking.TARGET_MINUTES)
+    return p
+
+
+def _market_order(db: Session, u, order_id: int):
+    store = _market_store(db, u)
+    order = db.scalar(select(Order).options(*ORDER_CARD).where(Order.id == order_id)) if store else None
+    return order if order is not None and order.store_id == store.id and can_manage_store(u, order.store_id) else None
+
+
+@router.post('/armar/{order_id}/empezar')
+def market_start(order_id: int, request: Request, db: Session = Depends(get_db)):
+    """"Empezar a armar": acepta el pedido (si estaba nuevo) y lo pasa a "armando" de una."""
+    u = guard(request, db)
+    if isinstance(u, RedirectResponse): return JSONResponse({'ok': False, 'error': 'Tu sesión expiró. Volvé a ingresar.'}, status_code=401)
+    order = _market_order(db, u, order_id)
+    if order is None:
+        return JSONResponse({'ok': False, 'error': 'No encontramos ese pedido.'}, status_code=404)
+    ok = True
+    if order.status == OrderStatus.PENDIENTE:
+        ok = set_status(order, OrderStatus.CONFIRMADO, u)
+        if ok:
+            order.confirmed_at = datetime.utcnow()
+            order.ready_minutes = max(5, order.store.prep_minutes or picking.TARGET_MINUTES)
+    if ok and order.status == OrderStatus.CONFIRMADO:
+        ok = set_status(order, OrderStatus.PREPARANDO, u)
+    if not ok:
+        db.rollback()
+        return JSONResponse({'ok': False, 'error': 'Todavía no se puede armar: el pago online no está aprobado o alguien más lo cambió.'}, status_code=409)
+    db.commit()
+    push.notify_status(db, order)
+    dispatch.tick(db)  # al aceptarse un delivery arranca la oferta a repartidores
+    return JSONResponse({'ok': True, 'url': f'/admin/comandas/armar/{order.id}'})
+
+
+@router.get('/armar/{order_id}', response_class=HTMLResponse)
+def market_pick_page(order_id: int, request: Request, db: Session = Depends(get_db)):
+    u = guard(request, db)
+    if isinstance(u, RedirectResponse): return u
+    order = _market_order(db, u, order_id)
+    if order is None:
+        return RedirectResponse('/admin/comandas', status_code=303)
+    return templates.TemplateResponse(request, 'admin/market_armar.html', {
+        'user': u, 'o': order, 'groups': picking.groups(db, order), 'p': picking.progress(order), 'editable': order.status in picking.PICKING,
+        'target': picking.TARGET_MINUTES, 'started': _status_since(order, 'PREPARANDO') or order.confirmed_at or order.created_at})
+
+
+@router.post('/armar/{order_id}/item/{item_id}')
+def market_pick_item(order_id: int, item_id: int, request: Request, action: str = Form(...), db: Session = Depends(get_db)):
+    u = guard(request, db)
+    if isinstance(u, RedirectResponse): return JSONResponse({'ok': False, 'error': 'Tu sesión expiró. Volvé a ingresar.'}, status_code=401)
+    order = _market_order(db, u, order_id)
+    if order is None or picking.mark(order, item_id, action) is None:
+        return JSONResponse({'ok': False, 'error': 'Este pedido ya no se está armando.'}, status_code=409)
+    db.commit()
+    p = picking.progress(order)
+    return JSONResponse({'ok': True, 'done': p['done'], 'total': p['total'], 'missing': len(p['missing'])})
 
 
 @router.post('/caja/{sale_id}')
