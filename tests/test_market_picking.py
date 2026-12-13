@@ -30,6 +30,11 @@ def env(tmp_path_factory):
         hielo = StoreSection(store_id=store.id, name="Hielo", display_order=0)
         db.add(hielo); db.flush()
         db.add(Product(store_id=store.id, section_id=hielo.id, name="Hielo 2 kg", price=1500, barcode="779000000001"))
+        gaseosas = StoreSection(store_id=store.id, name="Gaseosas", display_order=1)
+        db.add(gaseosas); db.flush()
+        db.add_all([Product(store_id=store.id, section_id=gaseosas.id, name="Gaseosa cola 2,25 L", price=3500),
+                    Product(store_id=store.id, section_id=gaseosas.id, name="Gaseosa lima 2,25 L", price=3300),
+                    Product(store_id=store.id, section_id=gaseosas.id, name="Gaseosa premium 2 L", price=5000)])
         db.commit()
     yield TestClient(app)
     engine.dispose()
@@ -142,3 +147,102 @@ def test_frio_por_seccion_o_por_nombre():
     from app.services.picking import is_cold
     assert is_cold("Hielo") and is_cold("Bebidas", "Helado de dulce de leche") and is_cold("Lácteos")
     assert not is_cold("Snacks", "Papas fritas 150 g")
+
+
+# ---------------- reemplazos de faltantes ----------------
+def pid(name):
+    from app.db import SessionLocal
+    from app.models import Product
+    with SessionLocal() as db:
+        return db.query(Product).filter_by(name=name).one().id
+
+
+def gaseosa_order(env, online=False):
+    """Pedido con 1 gaseosa cola y 1 hielo, ya armándose. online=True: pagado con Mercado Pago."""
+    r = env.post("/api/v1/orders", json={"items": [{"product_id": pid("Gaseosa cola 2,25 L"), "quantity": 1}, {"product_id": pid("Hielo 2 kg"), "quantity": 1}],
+                                         "delivery_method": "retiro", "first_name": "Lucía", "phone": "2914000000"}).json()
+    if online:
+        from datetime import datetime
+        from app.db import SessionLocal
+        from app.models import Order
+        with SessionLocal() as db:
+            o = db.get(Order, r["id"]); o.payment_method = "mercadopago"; o.paid_at = datetime.utcnow(); db.commit()
+    c = login("market@test.local", "Market-1234")
+    assert c.post(f"/admin/comandas/armar/{r['id']}/empezar").json()["ok"]
+    cola = next(i for i in items(r["id"])[1] if i[1].startswith("Gaseosa cola"))[0]
+    return c, r["id"], r["token"], cola
+
+
+def total(oid):
+    from app.db import SessionLocal
+    from app.models import Order
+    with SessionLocal() as db:
+        o = db.get(Order, oid)
+        return float(o.total), float(o.refund_due or 0)
+
+
+def test_reemplazo_aceptado_cambia_el_producto_y_el_total(env):
+    market("burger-mix")
+    c, oid, token, cola = gaseosa_order(env)
+    before = total(oid)[0]
+    opts = c.get(f"/admin/comandas/armar/{oid}/item/{cola}/opciones").json()
+    names = [o["name"] for o in opts["options"]]
+    assert names[0] == "Gaseosa lima 2,25 L" and "Gaseosa premium 2 L" in names and "Hielo 2 kg" not in names  # misma sección, el más parecido primero
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{cola}/reemplazo", data={"product_id": str(pid("Gaseosa lima 2,25 L"))}).json()["ok"]
+    assert "Le preguntamos a Lucía" in c.get(f"/admin/comandas/armar/{oid}").text
+    assert "Esperando a Lucía" in c.get("/admin/comandas/board").text
+
+    o = env.get(f"/api/v1/orders/{oid}?t={token}").json()
+    sub = o["substitutions"][0]
+    assert sub["status"] == "asked" and sub["sub_name"] == "Gaseosa lima 2,25 L" and sub["diff"] == -200 and sub["expires_at"]
+    assert env.post(f"/api/v1/orders/{oid}/substitution", json={"t": "malo", "item_id": cola, "accept": True}).status_code == 404
+    r = env.post(f"/api/v1/orders/{oid}/substitution", json={"t": token, "item_id": cola, "accept": True}).json()
+    assert r["ok"] and r["order"]["total"] == before - 200
+    line = next(i for i in r["order"]["items"] if i["name"] == "Gaseosa lima 2,25 L")
+    assert line["replaced_name"] == "Gaseosa cola 2,25 L" and not line["removed"]
+    assert env.post(f"/api/v1/orders/{oid}/substitution", json={"t": token, "item_id": cola, "accept": True}).status_code == 400  # no se contesta dos veces
+    # ahora hay que meter la lima en la bolsa
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{cola}", data={"action": "pick"}).json()["ok"]
+    assert "En vez de Gaseosa cola" in c.get(f"/admin/comandas/armar/{oid}").text
+
+
+def test_sacarlo_descuenta_y_no_se_puede_volver_a_tildar(env):
+    market("burger-mix")
+    c, oid, token, cola = gaseosa_order(env)
+    before = total(oid)[0]
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{cola}/reemplazo", data={"product_id": ""}).json()["ok"]
+    assert total(oid)[0] == before - 3500
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{cola}", data={"action": "pick"}).status_code == 409
+    o = env.get(f"/api/v1/orders/{oid}?t={token}").json()
+    assert o["substitutions"][0]["status"] == "removed"
+    assert next(i for i in o["items"] if i["name"].startswith("Gaseosa cola"))["line_total"] == 0
+    assert "no había" in c.get(f"/admin/comandas/ticket/{oid}").text
+
+
+def test_si_no_contesta_se_saca_solo(env):
+    from datetime import datetime, timedelta
+    from app.db import SessionLocal
+    from app.models import OrderItem
+    market("burger-mix")
+    c, oid, token, cola = gaseosa_order(env)
+    before = total(oid)[0]
+    c.post(f"/admin/comandas/armar/{oid}/item/{cola}/reemplazo", data={"product_id": str(pid("Gaseosa premium 2 L"))})
+    with SessionLocal() as db:
+        db.get(OrderItem, cola).sub_asked_at = datetime.utcnow() - timedelta(minutes=4); db.commit()
+    o = env.get(f"/api/v1/orders/{oid}?t={token}").json()
+    assert o["substitutions"][0]["status"] == "removed" and o["total"] == before - 3500
+    assert env.post(f"/api/v1/orders/{oid}/substitution", json={"t": token, "item_id": cola, "accept": True}).status_code == 400
+
+
+def test_pago_online_nunca_cobra_de_mas_y_anota_lo_que_se_devuelve(env):
+    market("burger-mix")
+    c, oid, token, cola = gaseosa_order(env, online=True)
+    before = total(oid)[0]
+    names = [o["name"] for o in c.get(f"/admin/comandas/armar/{oid}/item/{cola}/opciones").json()["options"]]
+    assert "Gaseosa premium 2 L" not in names and "Gaseosa lima 2,25 L" in names
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{cola}/reemplazo", data={"product_id": str(pid("Gaseosa premium 2 L"))}).status_code == 409
+    c.post(f"/admin/comandas/armar/{oid}/item/{cola}/reemplazo", data={"product_id": str(pid("Gaseosa lima 2,25 L"))})
+    r = env.post(f"/api/v1/orders/{oid}/substitution", json={"t": token, "item_id": cola, "accept": True}).json()
+    assert r["order"]["total"] == before and r["order"]["refund_due"] == 200  # lo cobrado no cambia; se devuelven $200
+    assert total(oid) == (before, 200)
+    assert "hay que devolverle" in c.get("/admin/comandas/board").text

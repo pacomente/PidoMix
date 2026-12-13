@@ -19,7 +19,8 @@
     <div class="panel-header"><h2>Productos</h2><span class="pill pill-{{ o.status.value|tone }}">{{ o.status.value|human }}</span></div>
     <table class="admin-table">
       <tbody>
-        {% for it in o.items %}<tr><td class="num">{{ it.quantity }}×</td><td>{{ it.product_name }}{% if it.modifiers_text %}<div class="muted-small">+ {{ it.modifiers_text }}</div>{% endif %}</td><td class="num" style="text-align:right">{{ (it.unit_price * it.quantity)|money }}</td></tr>{% endfor %}
+        {% for it in o.items %}<tr><td class="num">{{ it.quantity }}×</td><td>{% if it.sub_status == 'removed' %}<s>{{ it.product_name }}</s> <span class="muted-small">· no había, se sacó del pedido</span>{% else %}{{ it.product_name }}{% if it.replaced_name %} <span class="muted-small">· reemplazo de {{ it.replaced_name }}</span>{% endif %}{% endif %}{% if it.modifiers_text %}<div class="muted-small">+ {{ it.modifiers_text }}</div>{% endif %}</td><td class="num" style="text-align:right">{{ '$0' if it.sub_status == 'removed' else (it.unit_price * it.quantity)|money }}</td></tr>{% endfor %}
+        {% if o.refund_due %}<tr><td></td><td><b>A devolver por faltantes</b> <span class="muted-small">· pagó online: devolvelo desde Mercado Pago</span></td><td class="num" style="text-align:right"><b>{{ o.refund_due|money }}</b></td></tr>{% endif %}
         <tr><td></td><td class="muted-small">Subtotal</td><td class="num" style="text-align:right">{{ (o.subtotal)|money }}</td></tr>
         <tr><td></td><td class="muted-small">Envío</td><td class="num" style="text-align:right">{{ (o.shipping)|money }}</td></tr>
         {% if o.discount and o.discount > 0 %}<tr><td></td><td class="muted-small">Descuento{{ ' (cupón ' ~ o.coupon.code ~ ')' if o.coupon else '' }}</td><td class="num" style="text-align:right">-{{ (o.discount)|money }}</td></tr>{% endif %}

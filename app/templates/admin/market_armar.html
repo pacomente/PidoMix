@@ -28,14 +28,19 @@
   {% for g in groups %}
   <h2 class="mp-sec {{ 'cold' if g.cold }}">{% if g.cold %}❄ {% endif %}{{ g.label }}</h2>
   {% for row in g['items'] %}{% set it = row['item'] %}
-  <div class="mp-it {{ 'done' if it.picked }} {{ 'miss' if it.missing }}" data-id="{{ it.id }}" data-code="{{ row.barcode or '' }}">
-    <button type="button" class="mp-main" data-act="toggle" {{ 'disabled' if not editable }} aria-label="{{ it.quantity }} {{ it.product_name }}: marcar en la bolsa">
+  {% set sub = it.sub_status %}{% set exp = expires_at(it) %}
+  <div class="mp-it {{ 'done' if it.picked }} {{ 'miss' if it.missing and not sub }} {{ 'ask' if sub == 'asked' }} {{ 'gone' if sub == 'removed' }}" data-id="{{ it.id }}" data-code="{{ row.barcode or '' }}" data-sub="{{ sub or '' }}">
+    <button type="button" class="mp-main" data-act="toggle" {{ 'disabled' if not editable or sub in ('asked', 'removed') }} aria-label="{{ it.quantity }} {{ it.product_name }}: marcar en la bolsa">
       {% if row.image %}<img class="mp-img" src="{{ row.image }}" alt="" loading="lazy">{% else %}{% set v = visual(it.product_name, g.name, default='🛒') %}{{ ill(v.emoji, 40, 'mp-img') }}{% endif %}
-      <span class="mp-txt"><b>{{ row.name }}</b>{% if it.modifiers_text %}<small>+ {{ it.modifiers_text }}</small>{% endif %}<small class="mp-miss-t">⚠ No hay</small></span>
+      <span class="mp-txt"><b>{{ row.name }}</b>{% if it.modifiers_text %}<small>+ {{ it.modifiers_text }}</small>{% endif %}
+        {% if sub == 'asked' %}<small class="mp-wait">⏳ Le preguntamos a {{ o.customer.first_name if o.customer else 'el cliente' }} por <b>{{ it.sub_name }}</b> · <span data-exp="{{ exp.isoformat() }}Z">{{ answer_minutes }}:00</span></small>
+        {% elif sub == 'removed' %}<small class="mp-gone-t">Sacado del pedido · no se cobra</small>
+        {% elif sub == 'accepted' %}<small class="mp-swap">↻ En vez de {{ it.replaced_name }} (aceptado)</small>
+        {% else %}<small class="mp-miss-t">⚠ No hay</small>{% endif %}</span>
       <span class="mp-q">×{{ it.quantity }}</span>
       <span class="mp-ck" aria-hidden="true"></span>
     </button>
-    {% if editable %}<button type="button" class="mp-falta" data-act="missing">{{ 'Hay' if it.missing else 'Falta' }}</button>{% endif %}
+    {% if editable and sub not in ('asked', 'removed', 'accepted') %}<button type="button" class="mp-falta" data-act="missing">Falta</button>{% endif %}
   </div>
   {% endfor %}{% endfor %}
 </main>
@@ -47,6 +52,14 @@
     <button class="mp-ready" id="ready-btn" {{ 'disabled' if o.status.value != 'PREPARANDO' }}>Bolsa lista ({{ p.done }}/{{ p.total }})</button></form>
 </footer>
 {% endif %}
+<div class="mp-dim" id="dim" hidden></div>
+<section class="mp-sheet" id="sheet" hidden aria-labelledby="sheet-title">
+  <h3 id="sheet-title">Falta</h3>
+  <p class="mp-sheet-sub" id="sheet-sub"></p>
+  <div id="sheet-opts" class="mp-opts"></div>
+  <p class="mp-sheet-note" id="sheet-note"></p>
+  <div class="mp-sheet-btns"><button type="button" class="mp-cancel" id="sheet-cancel">Volver</button><button type="button" class="mp-ready" id="sheet-go" disabled>Elegí una opción</button></div>
+</section>
 <div id="toast" role="status" aria-live="polite"></div>
 <video id="cam" playsinline muted hidden></video>
 <script>
@@ -77,14 +90,68 @@
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-act]'); if (!btn || btn.disabled) return;
     const row = btn.closest('.mp-it');
-    if (btn.dataset.act === 'missing') send(row, row.classList.contains('miss') ? 'reset' : 'missing');
+    if (btn.dataset.act === 'missing') openSheet(row);
     else send(row, row.classList.contains('done') || row.classList.contains('miss') ? 'reset' : 'pick');
   });
+  // ---- falta: ofrecer un reemplazo parecido o sacarlo del pedido ----
+  const money = (v) => '$' + Math.round(v).toLocaleString('es-AR');
+  let sheetRow = null, choice = null;
+  function closeSheet() { $('sheet').hidden = true; $('dim').hidden = true; sheetRow = null; }
+  function pick(el) { document.querySelectorAll('.mp-opt').forEach(x => x.classList.toggle('sel', x === el)); choice = el.dataset.pid;
+    $('sheet-go').disabled = false; $('sheet-go').textContent = choice ? 'Preguntarle a ' + $('sheet').dataset.who : 'Sacarlo del pedido'; }
+  function openSheet(row) {
+    sheetRow = row; choice = null; $('sheet-go').disabled = true; $('sheet-go').textContent = 'Elegí una opción';
+    fetch('/admin/comandas/armar/' + orderId + '/item/' + row.dataset.id + '/opciones', { credentials: 'same-origin', cache: 'no-store' })
+      .then(r => r.json()).then(d => {
+        if (!d.ok) { toast(d.error || 'No se pudo abrir.'); return; }
+        $('sheet').dataset.who = d.customer;
+        $('sheet-title').textContent = 'Falta ' + d.name + (d.quantity > 1 ? ' ×' + d.quantity : '');
+        $('sheet-sub').textContent = d.options.length ? 'Elegí qué ofrecerle a ' + d.customer : 'No hay nada parecido con stock. Lo sacamos del pedido.';
+        const box = $('sheet-opts'); box.replaceChildren();
+        d.options.forEach(o => {
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'mp-opt'; b.dataset.pid = o.id;
+          const t = document.createElement('span'); t.className = 'mp-opt-t'; const n = document.createElement('b'); n.textContent = o.name; t.append(n);
+          const s = document.createElement('small'); s.textContent = o.stock == null ? 'Misma sección' : 'Quedan ' + o.stock; t.append(s);
+          const pr = document.createElement('span'); pr.className = 'mp-opt-p'; pr.textContent = money(o.price);
+          const df = document.createElement('small'); df.className = o.diff > 0 ? 'up' : 'down'; df.textContent = o.diff === 0 ? 'mismo precio' : (o.diff > 0 ? money(o.diff) + ' más' : money(-o.diff) + ' menos'); pr.append(df);
+          b.append(t, pr); box.append(b);
+        });
+        const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'mp-opt'; rm.dataset.pid = '';
+        const rt = document.createElement('span'); rt.className = 'mp-opt-t'; const rb = document.createElement('b'); rb.textContent = 'Sacarlo del pedido';
+        const rs = document.createElement('small'); rs.textContent = (d.online_paid ? 'Se le devuelven ' : 'Se descuentan ') + money(d.line); rt.append(rb, rs); rm.append(rt); box.append(rm);
+        $('sheet-note').textContent = 'Si no contesta en ' + d.minutes + ' min, se saca solo y no se cobra.' + (d.online_paid ? ' Pagó online: solo se ofrece lo que cuesta igual o menos.' : '') + ' Nunca le cobramos de más sin su OK.';
+        $('sheet').hidden = false; $('dim').hidden = false;
+      }).catch(() => toast('Sin conexión. Probá de nuevo.'));
+  }
+  $('sheet-opts').addEventListener('click', (e) => { const o = e.target.closest('.mp-opt'); if (o) pick(o); });
+  $('sheet-cancel').addEventListener('click', closeSheet); $('dim').addEventListener('click', closeSheet);
+  $('sheet-go').addEventListener('click', () => {
+    if (!sheetRow || choice === null) return;
+    const fd = new FormData(); fd.set('csrf_token', csrf()); fd.set('product_id', choice || '');
+    $('sheet-go').disabled = true;
+    fetch('/admin/comandas/armar/' + orderId + '/item/' + sheetRow.dataset.id + '/reemplazo', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf() } })
+      .then(r => r.json().catch(() => ({ ok: false }))).then(d => { if (d.ok) location.reload(); else { toast(d.error || 'No se pudo.'); $('sheet-go').disabled = false; } })
+      .catch(() => { toast('Sin conexión. Probá de nuevo.'); $('sheet-go').disabled = false; });
+  });
+  // ---- la respuesta del cliente llega sola: se consulta cada 4 s mientras haya algo esperando ----
+  const sig = (items) => items.map(i => i.id + ':' + (i.sub || '')).sort().join(',');
+  const firstSig = [...document.querySelectorAll('.mp-it')].map(r => r.dataset.id + ':' + r.dataset.sub).sort().join(',');
+  function watch() {
+    if (!document.querySelector('.mp-it.ask')) return;
+    fetch('/admin/comandas/armar/' + orderId + '/estado', { credentials: 'same-origin', cache: 'no-store' }).then(r => r.json()).then(d => {
+      if (d.ok && (sig(d.items) !== firstSig || d.status !== 'PREPARANDO')) location.reload();
+    }).catch(() => {});
+  }
+  setInterval(watch, 4000);
+  function countdown() { document.querySelectorAll('[data-exp]').forEach(el => { const s = Math.max(0, Math.floor((Date.parse(el.dataset.exp) - Date.now()) / 1000));
+    el.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }); }
+  countdown(); setInterval(countdown, 1000);
   // "Bolsa lista": pasa a Listos; si quedó algo sin tildar, se pregunta antes
   const form = $('ready');
   if (form) form.addEventListener('submit', (e) => {
     e.preventDefault();
-    const left = document.querySelectorAll('.mp-it:not(.done):not(.miss)').length, miss = document.querySelectorAll('.mp-it.miss').length;
+    if (document.querySelector('.mp-it.ask')) { toast('Esperá que el cliente conteste el reemplazo (o que pasen los minutos).'); return; }
+    const left = document.querySelectorAll('.mp-it:not(.done):not(.miss):not(.gone)').length, miss = document.querySelectorAll('.mp-it.miss').length;
     if (left && !confirm('Faltan tildar ' + left + ' productos. ¿La bolsa está lista igual?')) return;
     if (miss && !confirm('Hay ' + miss + ' producto(s) que no había. ¿Ya le avisaste al cliente?')) return;
     fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
@@ -95,7 +162,7 @@
   // Escanear: un lector USB/Bluetooth escribe el código y Enter; en el celular, la cámara (si el navegador lo permite)
   function scanned(code) {
     code = (code || '').trim(); if (!code) return;
-    const row = [...document.querySelectorAll('.mp-it')].find(r => r.dataset.code === code && !r.classList.contains('done'));
+    const row = [...document.querySelectorAll('.mp-it')].find(r => r.dataset.code === code && !r.classList.contains('done') && !r.dataset.sub.match(/asked|removed/));
     if (row) { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); send(row, 'pick'); }
     else toast([...document.querySelectorAll('.mp-it')].some(r => r.dataset.code === code) ? 'Ese ya está en la bolsa.' : 'Ese producto no es de este pedido.');
   }

@@ -23,7 +23,7 @@ from ..services.formatting import visual
 from ..services.images import cdn
 from ..services.geo import coverage, parse_location
 from ..services import verticals
-from ..services import accounts, addresses, audit, cities, claims, deals, delivery_safety, errands, logistics, loyalty, menu3d, mercadopago, payments, plans, platform, push, online_promos, recommendations, referrals, retention, rubro_ui, schedule, search, stamps, tracking, weight
+from ..services import accounts, addresses, audit, cities, claims, deals, delivery_safety, errands, logistics, loyalty, menu3d, mercadopago, payments, plans, platform, push, online_promos, recommendations, referrals, retention, rubro_ui, schedule, search, stamps, substitutes, tracking, weight
 from ..services.live_map import couriers_online
 from ..services.orders import eta_text, sequence
 from ..services.ratelimit import PersistentRateLimiter, client_ip, order_limiter
@@ -489,7 +489,8 @@ def order_json(o: Order) -> dict:
         'steps': [{'status': st.value, 'label': (ERRAND_LABEL.get(st.value) if o.pickup_lat is not None else None) or (STATUS_LABEL[st.value] if st != OrderStatus.LISTO or o.delivery_method == 'delivery' else 'Listo para retirar'),
                    'done': i < current, 'current': i == current, 'at': iso(o.status_time(st)) if i <= current else None} for i, st in enumerate(steps)],
         'items': [{'product_id': it.product_id, 'name': it.product_name, 'quantity': it.quantity, 'unit_price': num(it.unit_price),
-                   'line_total': num(it.unit_price * it.quantity), 'modifiers_text': it.modifiers_text,
+                   'line_total': 0 if it.sub_status == 'removed' else num(it.unit_price * it.quantity), 'modifiers_text': it.modifiers_text,
+                   'removed': it.sub_status == 'removed', 'replaced_name': it.replaced_name,  # Market: sacado por faltante / reemplazo aceptado
                    'image_url': cdn(it.product.image_url, 'product') if it.product else None,
                    # para "Repetir": el producto sigue a la venta (sin opciones obligatorias, que hay que volver a elegir)
                    'available': bool(it.product and it.product.status == ProductStatus.ACTIVO and not it.product.deleted
@@ -519,6 +520,8 @@ def order_json(o: Order) -> dict:
         'call_if_missing': bool(o.call_if_missing),
         # peso real: lo que pesó cada producto por peso y el total ajustado (si hay que aceptarlo, status = pending)
         'weight': _weight_json(o),
+        # Trappi Market: faltantes, el reemplazo que le ofrecen (status asked: tiene que contestar) y lo que se resolvió
+        'substitutions': _subs_json(o), 'refund_due': num(o.refund_due) if o.refund_due else None,
         'promo_discount': num(o.promo_discount or 0), 'promo_text': o.promo_text,
         'table_name': o.table_name,  # pedido desde el QR de la mesa: la app muestra la cuenta de la mesa  # promos de la caja que valen online (dentro de discount)
         'rubro': None if o.pickup_lat is not None else weight.theme(o.store)['key'],
@@ -530,6 +533,10 @@ def order_json(o: Order) -> dict:
 def _pickup_json(o: Order) -> dict | None:
     pk = rubro_ui.pickup(o)
     return {**pk, 'ready_at': iso(pk['ready_at'])} if pk else None
+
+
+def _subs_json(o: Order) -> list[dict]:
+    return [{**x, 'expires_at': iso(x['expires_at']) if x.get('expires_at') else None} for x in substitutes.public(o)]
 
 
 def _weight_json(o: Order) -> dict | None:
@@ -578,6 +585,8 @@ def order_detail(order_id: int, t: str = '', db: Session = Depends(get_db)):
     # volvió de pagar con Mercado Pago a la app: se pregunta el estado real (por si el aviso no llegó)
     if mercadopago.check_pending(db, o):
         o = db.scalar(select(Order).options(*ORDER_OPTS).where(Order.id == order_id))
+    if substitutes.expire(db, o):  # reemplazos sin contestar a tiempo: se sacan del pedido
+        db.commit()
     return order_json(o)
 
 

@@ -122,6 +122,8 @@ export const api = {
   orderTable: (id: number, token: string, people = 0) => request<TableTab>(`/orders/${id}/table?t=${encodeURIComponent(token)}&n=${people}`),
   tableCall: (id: number, token: string, kind: 'mozo' | 'cuenta') => request<{ ok: true; new: boolean }>(`/orders/${id}/table-call`, { method: 'POST', body: JSON.stringify({ t: token, kind }) }),
   weightAnswer: (id: number, token: string, accept: boolean) => request<{ ok: true; order: Order }>(`/orders/${id}/weight`, { method: 'POST', body: JSON.stringify({ t: token, accept }) }),
+  substitutionAnswer: (id: number, token: string, itemId: number, accept: boolean) =>
+    request<{ ok: true; order: Order }>(`/orders/${id}/substitution`, { method: 'POST', body: JSON.stringify({ t: token, item_id: itemId, accept }) }),
   setBirthday: (day: number, month: number) => request<{ ok: true; birthday: { day: number; month: number } }>('/me/birthday', { method: 'POST', body: JSON.stringify({ day, month }) }),
   myStamps: () => request<{ cards: MyStampCard[] }>('/me/stamps'),
   myInvite: () => request<Invite>('/me/invite'),

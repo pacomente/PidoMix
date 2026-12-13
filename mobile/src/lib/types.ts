@@ -219,6 +219,11 @@ export type Tier = { key: TierKey; label: string; emoji: string; bonus: number; 
 
 export type OrderStep = { status: string; label: string; done: boolean; current: boolean; at: string | null };
 
+export type Substitution = {
+  item_id: number; status: 'asked' | 'accepted' | 'removed'; name: string; quantity: number; sub_name: string | null;
+  old_price?: number; new_price?: number; diff?: number; expires_at?: string | null;
+};
+
 export type Order = {
   id: number;
   status: string;
@@ -233,7 +238,8 @@ export type Order = {
   delivery_method: 'delivery' | 'retiro';
   address: string | null;
   steps: OrderStep[];
-  items: { product_id?: number; name: string; quantity: number; unit_price?: number; line_total: number; modifiers_text: string | null; image_url?: string | null; available?: boolean; current_price?: number | null; grams?: number | null }[];
+  items: { product_id?: number; name: string; quantity: number; unit_price?: number; line_total: number; modifiers_text: string | null; image_url?: string | null; available?: boolean; current_price?: number | null; grams?: number | null;
+    /** Market: se sacó porque no había / reemplazo aceptado (lo que había pedido) */ removed?: boolean; replaced_name?: string | null }[];
   subtotal: number;
   shipping: number;
   discount: number;
@@ -261,6 +267,10 @@ export type Order = {
   table_name?: string | null;
   /** Trappi Mandados: qué se manda, dónde se retira y quién recibe (null en un pedido de un local) */
   errand?: Errand | null;
+  /** Market: faltantes. status asked = hay que contestar antes de expires_at (si no, se saca y no se cobra) */
+  substitutions?: Substitution[];
+  /** pagó online y faltó algo: lo que le devuelven */
+  refund_due?: number | null;
   weight?: { status: 'ok' | 'pending' | 'accepted' | 'rejected' | 'fixed' | null; adjusts: boolean; diff: number; margin: number;
     lines: { id: number; name: string; ordered: number; real: number | null; old: number; new: number | null; pct: number | null }[] } | null;
   rubro?: string;

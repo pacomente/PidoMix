@@ -132,6 +132,27 @@ def order_weight_answer(order_id: int, body: WeightAnswerIn, db: Session = Depen
     return {'ok': True, 'order': order_json(o)}
 
 
+class SubAnswerIn(BaseModel):
+    t: str = Field(..., max_length=200)
+    item_id: int
+    accept: bool
+
+
+@router.post('/orders/{order_id}/substitution')
+def order_substitution_answer(order_id: int, body: SubAnswerIn, db: Session = Depends(get_db)):
+    """El cliente acepta el reemplazo de un faltante o pide que lo saquen. El total lo recalcula el servidor."""
+    o = db.get(Order, order_id) if valid_order_token(body.t, order_id) else None
+    if not o:
+        return JSONResponse({'ok': False, 'error': 'No encontramos ese pedido.'}, status_code=404)
+    try:
+        substitutes.answer(db, o, body.item_id, body.accept)
+    except substitutes.SubError as exc:
+        db.commit()  # lo que haya vencido igual queda guardado
+        return JSONResponse({'ok': False, 'error': str(exc)}, status_code=400)
+    db.commit()
+    return {'ok': True, 'order': order_json(o)}
+
+
 @router.post('/orders/{order_id}/claim')
 async def order_claim(order_id: int, request: Request, t: str = Form(''), reason: str = Form(''), text: str = Form(''),
                       photo: UploadFile | None = File(None), authorization: str | None = Header(None), db: Session = Depends(get_db)):

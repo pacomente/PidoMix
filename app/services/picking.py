@@ -60,9 +60,11 @@ def groups(db: Session, order: Order) -> list[dict]:
 def progress(order: Order) -> dict:
     total = len(order.items)
     picked = sum(1 for it in order.items if it.picked)
-    missing = [it for it in order.items if it.missing]
-    pending = [it for it in order.items if not it.picked and not it.missing]
-    return {'total': total, 'picked': picked, 'missing': missing, 'pending': pending, 'done': total - len(pending),
+    missing = [it for it in order.items if it.missing and not it.sub_status]  # falta y todavia no se resolvio con el cliente
+    pending = [it for it in order.items if not it.picked and (not it.missing or it.sub_status == 'asked')]  # esperando al cliente: todavia no
+    return {'total': total, 'picked': picked, 'missing': missing, 'pending': pending,
+            'asked': [it for it in order.items if it.sub_status == 'asked'], 'removed': [it for it in order.items if it.sub_status == 'removed'],
+            'swapped': [it for it in order.items if it.sub_status == 'accepted'], 'done': total - len(pending),
             'pct': round(100 * (total - len(pending)) / total) if total else 0, 'cold': any(is_cold(it.product_name) for it in order.items)}
 
 
@@ -71,8 +73,8 @@ def mark(order: Order, item_id: int, action: str) -> OrderItem | None:
     if order.status not in PICKING or action not in ('pick', 'missing', 'reset'):
         return None
     item = next((it for it in order.items if it.id == item_id), None)
-    if item is None:
-        return None
+    if item is None or item.sub_status in ('asked', 'removed') or (item.sub_status == 'accepted' and action == 'missing'):
+        return None  # esperando al cliente, o ya sacado del pedido (la plata ya se ajustó)
     item.picked = action == 'pick'
     item.missing = action == 'missing'
     return item

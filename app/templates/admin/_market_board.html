@@ -52,9 +52,12 @@
           <span class="k-timer mk-timer"><b>{{ minutes_since(started) }}</b><small>min</small><em class="k-due"></em></span></header>
         <div class="mk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="{{ p.total }}" aria-valuenow="{{ p.done }}"><i style="width:{{ p.pct }}%"></i></div>
         <p class="mk-sub"><b>{{ p.picked }} de {{ p.total }}</b> en la bolsa{% if p.pending %} · falta tildar: {{ p.pending|map(attribute='product_name')|join(', ') }}{% endif %}</p>
-        {% if p.missing %}<div class="mk-miss">⚠ No hay: <b>{{ p.missing|map(attribute='product_name')|join(', ') }}</b>.
-          {% if o.call_if_missing %}El cliente pidió que lo llamen.{% else %}Avisale al cliente antes de mandarlo.{% endif %}
+        {% if p.missing %}<div class="mk-miss">⚠ No hay (sin resolver): <b>{{ p.missing|map(attribute='product_name')|join(', ') }}</b>.
+          {% if o.call_if_missing %}El cliente pidió que lo llamen.{% else %}Ofrecele un reemplazo desde «Abrir armado».{% endif %}
           {% if o.customer and wa_link(o.customer.phone) %}<a target="_blank" rel="noopener" href="{{ wa_link(o.customer.phone, 'Hola ' ~ o.customer.first_name ~ ', te escribimos de Trappi Market por tu pedido #' ~ o.id ~ ': no nos quedó ' ~ p.missing|map(attribute='product_name')|join(', ') ~ '. ¿Te lo cambiamos por otro o lo sacamos?') }}">Escribirle por WhatsApp</a>{% endif %}</div>{% endif %}
+        {% if p.asked %}<div class="mk-asks">⏳ Esperando a {{ o.customer.first_name if o.customer else 'el cliente' }}: {% for it in p.asked %}¿<b>{{ it.sub_name }}</b> en vez de {{ it.product_name }}?{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
+        {% if p.swapped or p.removed %}<p class="mk-sub">{% for it in p.swapped %}↻ {{ it.replaced_name }} → <b>{{ it.product_name }}</b>{{ ' · ' if not loop.last or p.removed }}{% endfor %}{% for it in p.removed %}✕ Sin {{ it.product_name }}{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+        {% if o.refund_due %}<div class="mk-refund">💳 Pagó online: hay que devolverle {{ money(o.refund_due) }} desde Mercado Pago.</div>{% endif %}
         {% if p.cold %}<span class="mk-tag cold">❄ El frío va último</span>{% endif %}
         <div class="mk-actions">
           <a class="k-btn mk-ghost" href="/admin/comandas/armar/{{ o.id }}">📱 Abrir armado</a>

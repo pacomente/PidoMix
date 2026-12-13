@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..db import get_db
 from ..models import DeliveryOffer, ModifierGroup, ModifierOption, Order, OrderMessage, OrderStatus, Product, ProductStatus, Role, Store, StorePushSubscription, StoreSection, StoreStatus
-from ..services import audit, dispatch, picking, platform, owner_alerts, pos, pos_salon, push, schedule, verticals, webpush
+from ..services import audit, dispatch, picking, substitutes, platform, owner_alerts, pos, pos_salon, push, schedule, verticals, webpush
 from ..services.stock import restock
 from ..services.ratelimit import client_ip
 from ..services.orders import FINAL, advance, ready_at, set_status
@@ -190,6 +190,11 @@ def _market_store(db: Session, u):
 
 
 def _market_context(db: Session, u):
+    store = _market_store(db, u)
+    if store is not None:  # reemplazos que el cliente no contestó a tiempo: se sacan antes de dibujar
+        open_orders = db.scalars(select(Order).where(Order.store_id == store.id, Order.status.in_(substitutes.OPEN))).all()
+        if sum(substitutes.expire(db, o) for o in open_orders):
+            db.commit()
     ctx = _board_context(db, u)
     nuevos, armando, listos = ctx['columns']
     ctx.update({'mk_new': nuevos['orders'], 'mk_picking': armando['orders'], 'mk_ready': listos['orders'], 'mk_on_way': listos['on_way'],
@@ -244,9 +249,12 @@ def market_pick_page(order_id: int, request: Request, db: Session = Depends(get_
     order = _market_order(db, u, order_id)
     if order is None:
         return RedirectResponse('/admin/comandas', status_code=303)
+    if substitutes.expire(db, order):
+        db.commit()
     return templates.TemplateResponse(request, 'admin/market_armar.html', {
         'user': u, 'o': order, 'groups': picking.groups(db, order), 'p': picking.progress(order), 'editable': order.status in picking.PICKING,
-        'target': picking.TARGET_MINUTES, 'started': _status_since(order, 'PREPARANDO') or order.confirmed_at or order.created_at})
+        'target': picking.TARGET_MINUTES, 'started': _status_since(order, 'PREPARANDO') or order.confirmed_at or order.created_at,
+        'online_paid': substitutes.online_paid(order), 'expires_at': substitutes.expires_at, 'answer_minutes': substitutes.ANSWER_MINUTES})
 
 
 @router.post('/armar/{order_id}/item/{item_id}')
@@ -259,6 +267,59 @@ def market_pick_item(order_id: int, item_id: int, request: Request, action: str 
     db.commit()
     p = picking.progress(order)
     return JSONResponse({'ok': True, 'done': p['done'], 'total': p['total'], 'missing': len(p['missing'])})
+
+
+def _item_state(it) -> dict:
+    exp = substitutes.expires_at(it)
+    return {'id': it.id, 'picked': it.picked, 'missing': it.missing, 'sub': it.sub_status, 'name': it.product_name, 'sub_name': it.sub_name,
+            'expires_at': exp.isoformat() + 'Z' if exp else None}
+
+
+@router.get('/armar/{order_id}/estado')
+def market_pick_state(order_id: int, request: Request, db: Session = Depends(get_db)):
+    """Lo consulta el celular de quien arma: si el cliente contestó un reemplazo (o venció), se vuelve a dibujar."""
+    u = guard(request, db)
+    if isinstance(u, RedirectResponse): return JSONResponse({'ok': False}, status_code=401)
+    order = _market_order(db, u, order_id)
+    if order is None:
+        return JSONResponse({'ok': False}, status_code=404)
+    if substitutes.expire(db, order):
+        db.commit()
+    return JSONResponse({'ok': True, 'status': order.status.value, 'items': [_item_state(it) for it in order.items]}, headers={'Cache-Control': 'no-store'})
+
+
+@router.get('/armar/{order_id}/item/{item_id}/opciones')
+def market_sub_options(order_id: int, item_id: int, request: Request, db: Session = Depends(get_db)):
+    u = guard(request, db)
+    if isinstance(u, RedirectResponse): return JSONResponse({'ok': False}, status_code=401)
+    order = _market_order(db, u, order_id)
+    item = next((it for it in order.items if it.id == item_id), None) if order else None
+    if item is None:
+        return JSONResponse({'ok': False, 'error': 'No encontramos ese producto.'}, status_code=404)
+    line = item.unit_price * item.quantity
+    return JSONResponse({'ok': True, 'name': item.product_name, 'quantity': item.quantity, 'line': float(line),
+                         'online_paid': substitutes.online_paid(order), 'minutes': substitutes.ANSWER_MINUTES,
+                         'customer': order.customer.first_name if order.customer else 'el cliente',
+                         'options': [{'id': p.id, 'name': p.name, 'price': float(p.price), 'diff': float(p.price * item.quantity - line),
+                                      'stock': p.stock} for p in substitutes.options(db, order, item)]})
+
+
+@router.post('/armar/{order_id}/item/{item_id}/reemplazo')
+def market_sub_ask(order_id: int, item_id: int, request: Request, product_id: str = Form(''), db: Session = Depends(get_db)):
+    """Ofrecerle un reemplazo al cliente (product_id) o sacarlo del pedido (product_id vacío)."""
+    u = guard(request, db)
+    if isinstance(u, RedirectResponse): return JSONResponse({'ok': False, 'error': 'Tu sesión expiró. Volvé a ingresar.'}, status_code=401)
+    order = _market_order(db, u, order_id)
+    if order is None:
+        return JSONResponse({'ok': False, 'error': 'No encontramos ese pedido.'}, status_code=404)
+    try:
+        item = substitutes.ask(db, order, item_id, int(product_id) if product_id.isdigit() else None, user=u)
+    except substitutes.SubError as exc:
+        db.rollback()
+        return JSONResponse({'ok': False, 'error': str(exc)}, status_code=409)
+    db.commit()
+    p = picking.progress(order)
+    return JSONResponse({'ok': True, 'item': _item_state(item), 'done': p['done'], 'total': p['total']})
 
 
 @router.post('/caja/{sale_id}')
