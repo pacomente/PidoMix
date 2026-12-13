@@ -675,7 +675,10 @@ def store_categories(request:Request,db:Session=Depends(get_db)):
     if isinstance(u,RedirectResponse): return u
     if u.role != Role.SUPERADMIN: return RedirectResponse('/admin',303)
     rows=db.scalars(select(StoreCategory).order_by(StoreCategory.name)).all()
-    return templates.TemplateResponse(request, 'admin/store_categories.html', {'user':u,'categories':rows})
+    from ..services import verticals  # los rubros que no son comida van a la sección Tiendas de la app
+    tiendas = {c.id: verticals.TIENDA_RUBROS[k] for c in rows if (k := verticals.tienda_key(c))}
+    return templates.TemplateResponse(request, 'admin/store_categories.html', {'user':u,'categories':rows,'tiendas':tiendas,
+        'tiendas_on': platform_settings.get_all(db).get('tiendas_enabled', True)})
 
 
 @router.post('/store-categories')
