@@ -409,9 +409,22 @@ def finance_dashboard(request: Request, periodo: str = '30d', db: Session = Depe
     profit_chart = _bars([(profit.day_label(d), b.profit) for d, b in days])
     stores = sorted(now.by_store.items(), key=lambda kv: -kv[1].profit)
     _, _, _, _, totals = _balances(db, u)
+    fixed = Decimal(str(platform_settings.get_all(db).get('fixed_monthly_cost') or 0))
+    fixed_period = (fixed * p.days / 30).quantize(Decimal('0.01'))  # la parte del costo fijo que le toca al período elegido
     return templates.TemplateResponse(request, 'admin/finance_dashboard.html', {
         'user': u, 'p': p, 'periods': profit.PERIODS, 'now': now, 'before': before, 'change': profit.change,
-        'gmv_chart': gmv_chart, 'profit_chart': profit_chart, 'days': days, 'stores': stores, 'totals': totals})
+        'gmv_chart': gmv_chart, 'profit_chart': profit_chart, 'days': days, 'stores': stores, 'totals': totals,
+        'fixed': fixed, 'fixed_period': fixed_period, 'be': profit.break_even(db, fixed, city_id=cid), 'pts': profit.points_outstanding(db)})
+
+
+@router.post('/finanzas/costo-fijo')
+def finance_fixed_cost(request: Request, costo: str = Form(''), periodo: str = Form('30d'), db: Session = Depends(get_db)):
+    """Carga el costo fijo mensual desde el tablero (queda en la auditoría)."""
+    u = superadmin(request, db)
+    if isinstance(u, RedirectResponse): return u
+    raw = costo.replace('$', '').strip() or '0'  # formato argentino ("35.000"): lo interpreta platform
+    settings_store(request, db, u, {'fixed_monthly_cost': raw}, ('finance',))
+    return RedirectResponse(f'/admin/finanzas/tablero?periodo={periodo if periodo in profit.PERIODS else "30d"}&ok=1', 303)
 
 
 @router.get('/analitica', response_class=HTMLResponse)

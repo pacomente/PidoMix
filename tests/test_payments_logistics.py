@@ -1580,6 +1580,35 @@ def test_profit_per_order_and_dashboard(env):
         setting("delivery_pin_required", None)
 
 
+def test_costo_fijo_y_punto_de_equilibrio(env):
+    """El costo fijo se carga desde el tablero (formato argentino), se resta del resultado y dice cuántos pedidos hacen falta."""
+    from app.services import profit
+    admin = admin_client()
+    try:
+        page = admin.get("/admin/finanzas/tablero").text
+        assert "Costo fijo y punto de equilibrio" in page and "Cargá cuánto te cuesta" in page
+        assert "Puntos Trappi que pone Trappi" in page and "Puntos sin usar de los clientes" in page
+        r = admin.post("/admin/finanzas/costo-fijo", data={"costo": "$35.000", "periodo": "7d"}, follow_redirects=False)
+        assert r.status_code == 303 and "periodo=7d" in r.headers["location"]
+        db, _ = get_order(1)
+        from app.services import platform
+        assert platform.get_all(db)["fixed_monthly_cost"] == 35000
+        be = profit.break_even(db, D("35000"))
+        last = profit.summarize(db, profit.period("30d"))
+        per = (last.total.profit / last.total.orders).quantize(D("0.01"))
+        assert be["per_order"] == per
+        if per > 0:
+            assert be["needed"] * per >= 35000 > (be["needed"] - 1) * per
+        assert be["month_result"] == profit.summarize(db, profit.period("mes")).net - 35000
+        assert profit.break_even(db, D("0")) is None
+        db.close()
+        page = admin.get("/admin/finanzas/tablero?periodo=30d").text
+        assert "Pedidos por mes para no perder" in page and "Resultado después del costo fijo" in page and "Costo fijo" in page
+        assert "35.000" in page
+    finally:
+        admin.post("/admin/finanzas/costo-fijo", data={"costo": "0"})
+
+
 def test_profit_periods():
     from datetime import datetime
     from app.services import profit
