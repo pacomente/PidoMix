@@ -99,3 +99,10 @@ def test_abierto_hasta(monkeypatch):
     assert store_hours.closes_text(store) == "Abierto hasta las 02:00"
     monkeypatch.setattr(store_hours, "local_now", lambda: datetime(2026, 12, 11, 15, 0))  # cerrado
     assert store_hours.closes_text(store) is None
+
+
+def test_el_market_se_apaga_sin_borrar_el_slug(env):
+    setting(market_store_slug="trappi-market", market_enabled=False)
+    assert env.get("/api/v1/home").json()["market"] is None
+    setting(market_enabled=True)
+    assert env.get("/api/v1/home").json()["market"]["slug"] == "trappi-market"

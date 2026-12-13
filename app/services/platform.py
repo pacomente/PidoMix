@@ -85,6 +85,8 @@ OPTIONS = [
     Option('app_clientes_enabled', 'bool', True, 'App de clientes activa', 'Apagada, la app muestra el mensaje de mantenimiento.', 'apps'),
     Option('app_clientes_message', 'str', MAINTENANCE, 'Mensaje de la app de clientes apagada', section='apps'),
     Option('app_clientes_min_version', 'version', '1.0.0', 'Versión mínima de la app de clientes', 'Las versiones anteriores tienen que actualizar para seguir usándola (ej: 1.2.0).', 'apps'),
+    Option('market_enabled', 'bool', True, 'Trappi Market activo en la app',
+           'Apagado, la tarjeta de Trappi Market desaparece del inicio (el local y su comandera siguen igual). Sirve para cortar el Market sin borrar el slug.', 'apps'),
     Option('market_store_slug', 'str', '', 'Trappi Market: el local de Trappi',
            'El slug del local propio de Trappi (por ejemplo "trappi-market"). Sale arriba de todo en el inicio de la app, con su diseño noche y lima. Vacío: sin Market.', 'apps'),
     Option('tiendas_enabled', 'bool', True, 'Sección Tiendas en la app',

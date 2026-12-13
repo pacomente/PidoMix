@@ -42,8 +42,9 @@ def tienda_category_ids(db: Session) -> dict[int, str]:
 
 
 def market_store(db: Session, city_id: int | None, options=()) -> Store | None:
-    slug = market_slug(platform.get_all(db))
-    if not slug:
+    cfg = platform.get_all(db)
+    slug = market_slug(cfg)
+    if not slug or not cfg.get('market_enabled', True):
         return None
     return db.scalar(select(Store).options(*options).where(Store.slug == slug, plans.visible_clause(), cities.store_clause(city_id)))
 
