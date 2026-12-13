@@ -9,6 +9,7 @@ La comisión de Mercado Pago la paga el comercio y los cupones los pone cada com
 Los pedidos cancelados también pueden costar: el viaje que se le paga igual al cadete y los reintegros.
 """
 from collections import defaultdict
+import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -110,6 +111,8 @@ class Bucket:
     profit: Decimal = ZERO       # ganancia de Trappi en pedidos entregados
     loss_orders: int = 0
     loss_amount: Decimal = ZERO
+    points_trappi: Decimal = ZERO  # la parte de los Puntos Trappi que pone Trappi (ya restada de profit)
+    voucher: Decimal = ZERO        # descuentos de retención (los pone Trappi, ya restados de profit)
 
     def add(self, p: dict) -> None:
         b = p['breakdown']
@@ -122,6 +125,8 @@ class Bucket:
         self.operating_cost += p['operating_cost']
         self.logistics_margin += p['logistics_margin']
         self.profit += p['profit']
+        self.points_trappi += b['points_trappi']
+        self.voucher += b['voucher']
         if p['status'] == 'loss':
             self.loss_orders += 1
             self.loss_amount += p['profit']
@@ -209,3 +214,31 @@ def change(now: Decimal | int | None, before: Decimal | int | None) -> Decimal |
 
 def day_label(d: date) -> str:
     return f'{d.day:02d}/{d.month:02d}'
+
+
+def break_even(db: Session, fixed_monthly: Decimal, now: datetime | None = None, city_id: int | None = None) -> dict | None:
+    """Costo fijo contra lo que dejan los pedidos: cuánto deja un pedido (últimos 30 días), cuántos hacen falta por mes
+    para cubrir el costo fijo y cómo viene este mes. None si no se cargó el costo fijo."""
+    if not fixed_monthly or fixed_monthly <= 0:
+        return None
+    last = summarize(db, period('30d', now), city_id)
+    month = summarize(db, period('mes', now), city_id)
+    per_order = (last.total.profit / last.total.orders).quantize(Decimal('0.01')) if last.total.orders else None
+    needed = math.ceil(fixed_monthly / per_order) if per_order and per_order > 0 else None  # para arriba: 47,1 pedidos son 48
+    covered = month.net
+    return {'fixed': fixed_monthly, 'per_order': per_order, 'needed': needed, 'month_orders': month.total.orders, 'month_net': covered,
+            'month_left': max(0, needed - month.total.orders) if needed is not None else None,
+            'month_gap': max(ZERO, fixed_monthly - covered), 'month_result': covered - fixed_monthly,
+            'pct': min(100, int(covered / fixed_monthly * 100)) if covered > 0 else 0}
+
+
+def points_outstanding(db: Session) -> dict:
+    """Puntos que los clientes tienen sin usar (sin vencer) y lo que costarían si los canjean todos: una deuda a futuro."""
+    from ..models import LoyaltyEntry
+    from . import loyalty
+    cfg = loyalty.config(db)
+    total = 0
+    for (aid,) in db.execute(select(LoyaltyEntry.account_id).distinct()):
+        total += loyalty.balance(db, aid).points
+    value = (Decimal(total) * cfg['value']).quantize(Decimal('0.01'))
+    return {'points': total, 'value': value, 'trappi': (value * cfg['trappi_pct'] / 100).quantize(Decimal('0.01')), 'trappi_pct': cfg['trappi_pct']}

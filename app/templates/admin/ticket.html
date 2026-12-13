@@ -66,7 +66,8 @@
   <hr>
   <table>
     {% for it in o.items %}
-    <tr><td class="q">{{ it.quantity }}x</td><td class="n">{{ it.product_name }}</td><td class="p">${{ '{:,.0f}'.format(it.unit_price * it.quantity).replace(',', '.') }}</td></tr>
+    {% if it.sub_status == 'removed' %}<tr><td class="q">{{ it.quantity }}x</td><td class="n"><s>{{ it.product_name }}</s> (no había)</td><td class="p">$0</td></tr>
+    {% else %}<tr><td class="q">{{ it.quantity }}x</td><td class="n">{{ it.product_name }}{% if it.replaced_name %} (en vez de {{ it.replaced_name }}){% endif %}</td><td class="p">${{ '{:,.0f}'.format(it.unit_price * it.quantity).replace(',', '.') }}</td></tr>{% endif %}
     {% if it.modifiers_text %}<tr><td colspan="3" class="mod">+ {{ it.modifiers_text }}</td></tr>{% endif %}
     {% endfor %}
   </table>

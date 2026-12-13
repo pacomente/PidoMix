@@ -20,6 +20,14 @@
 </figure>
 {% endmacro %}
 {% block content %}
+<style>
+.fin-fixed-form{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.fin-fixed-form label{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px}
+.fin-money{display:flex;align-items:center;gap:6px}.fin-money input{width:180px;max-width:100%}
+.fin-be{margin-top:14px}
+.fin-bar{display:block;height:8px;border-radius:8px;background:var(--line, #ECE7F5);overflow:hidden;margin-top:8px}
+.fin-bar i{display:block;height:100%;background:#16A34A;border-radius:8px}
+</style>
 <div class="review-filters">{% for k, label in periods.items() %}<a class="btn small {{ '' if p.key == k else 'secondary' }}" href="?periodo={{ k }}">{{ label }}</a>{% endfor %}</div>
 <p class="muted">{{ p.label }}. Pedidos entregados; se compara con los {{ p.days }} días anteriores. La ganancia de Trappi es la comisión más el margen del envío cuando reparte la flota (lo cobrado menos el pago al cadete y el costo operativo).</p>
 
@@ -32,6 +40,22 @@
   <div><span>Pedidos con pérdida</span><b class="{{ 'neg' if now.total.loss_orders }}">{{ now.total.loss_orders }}</b>{% if now.total.loss_orders %}<small class="delta bad">{{ ars(now.total.loss_amount) }} · <a href="/admin/finanzas/rentabilidad?periodo={{ p.key }}&solo=perdida">ver cuáles</a></small>{% else %}<small class="delta">ninguno</small>{% endif %}</div>
 </div>
 
+<div class="panel fin-fixed"><div class="panel-header"><h2>Costo fijo y punto de equilibrio</h2></div><div class="panel-body">
+  <form method="post" action="/admin/finanzas/costo-fijo" class="fin-fixed-form">{{ csrf_input() }}<input type="hidden" name="periodo" value="{{ p.key }}">
+    <label>Costo fijo por mes (servidor, base de datos, dominio, servicios)<span class="fin-money"><span>$</span><input name="costo" inputmode="decimal" value="{{ '{:,.0f}'.format(fixed).replace(',', '.') if fixed else '' }}" placeholder="35.000"></span></label>
+    <button class="btn small">Guardar</button>
+  </form>
+  {% if be %}
+  <div class="stat-row fin-kpis fin-be">
+    <div><span>Deja cada pedido (últimos 30 días)</span><b class="{{ 'neg' if be.per_order is not none and be.per_order <= 0 }}">{{ ars(be.per_order) if be.per_order is not none else '—' }}</b><small class="delta">ya descontados puntos y descuentos que pone Trappi</small></div>
+    <div><span>Pedidos por mes para no perder</span><b>{{ be.needed if be.needed is not none else '—' }}</b><small class="delta">{% if be.needed is none %}con lo que deja cada pedido hoy no se llega: primero hay que mejorar el margen{% else %}{{ '%.1f'|format(be.needed / 30)|replace('.', ',') }} por día{% endif %}</small></div>
+    <div><span>Este mes</span><b class="{{ 'neg' if be.month_result < 0 else 'pos' }}">{{ ars(be.month_result) }}</b>
+      <small class="delta {{ 'bad' if be.month_result < 0 else 'good' }}">{% if be.month_result >= 0 %}costo fijo cubierto con {{ be.month_orders }} pedidos{% elif be.month_left is not none %}{{ be.month_orders }} pedidos · faltan {{ be.month_left }} para cubrir el costo fijo{% else %}{{ be.month_orders }} pedidos · faltan {{ ars(be.month_gap) }}{% endif %}</small>
+      <span class="fin-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ be.pct }}" aria-label="Costo fijo cubierto este mes"><i style="width:{{ be.pct }}%"></i></span></div>
+  </div>
+  {% else %}<p class="muted" style="margin:8px 0 0">Cargá cuánto te cuesta mantener Trappi por mes y el tablero te dice cuántos pedidos necesitás para no perder plata.</p>{% endif %}
+</div></div>
+
 <div class="detail-grid">
 <div>
   <div class="panel"><div class="panel-header"><h2>Ganancia de Trappi por día</h2></div><div class="panel-body">{{ chart(profit_chart, 'Ganancia de Trappi por día', true) }}</div></div>
@@ -43,13 +67,17 @@
       <dt>Comisiones</dt><dd>{{ ars(now.total.commission) }}</dd>
       <dt>Envíos cobrados (flota)</dt><dd>{{ ars(now.total.shipping_collected) }}</dd>
       <dt>Pago a repartidores</dt><dd class="neg">{{ ars(-now.total.courier_pay) }}</dd>
-      <dt>Costo operativo</dt><dd class="neg">{{ ars(-now.total.operating_cost) }}</dd>
+      <dt>Costo operativo <span class="muted-small">· estimado (configuración)</span></dt><dd class="neg">{{ ars(-now.total.operating_cost) }}</dd>
+      <dt>Puntos Trappi que pone Trappi</dt><dd class="{{ 'neg' if now.total.points_trappi }}">{{ ars(-now.total.points_trappi) }}</dd>
+      <dt>Descuentos de retención</dt><dd class="{{ 'neg' if now.total.voucher }}">{{ ars(-now.total.voucher) }}</dd>
       <dt>Ganancia en pedidos</dt><dd><b>{{ ars(now.total.profit) }}</b></dd>
       <dt>Abonos mensuales cobrados</dt><dd>{{ ars(now.subscriptions) }}</dd>
       <dt>Costo de pedidos cancelados</dt><dd class="{{ 'neg' if now.cancelled_cost }}">{{ ars(-now.cancelled_cost) }} <span class="muted-small">· {{ now.cancelled }} cancelados{% if now.cancel_rate is not none %} ({{ ('%g' % now.cancel_rate|float)|replace('.', ',') }} %){% endif %}</span></dd>
-      <dt>Resultado</dt><dd><b class="{{ 'neg' if now.net < 0 else 'pos' }}">{{ ars(now.net) }}</b></dd>
+      <dt>Resultado de la operación</dt><dd><b class="{{ 'neg' if now.net < 0 else 'pos' }}">{{ ars(now.net) }}</b></dd>
+      {% if fixed %}<dt>Costo fijo <span class="muted-small">· {{ p.days }} días de {{ ars(fixed) }}/mes</span></dt><dd class="neg">{{ ars(-fixed_period) }}</dd>
+      <dt>Resultado después del costo fijo</dt><dd><b class="{{ 'neg' if now.net - fixed_period < 0 else 'pos' }}">{{ ars(now.net - fixed_period) }}</b></dd>{% endif %}
     </dl>
-    <p class="muted-small" style="margin:10px 0 0">La comisión de Mercado Pago la paga el comercio y los cupones los pone cada comercio: no restan a Trappi. Los abonos cuentan el día que se marcaron como pagados.</p>
+    <p class="muted-small" style="margin:10px 0 0">La comisión de Mercado Pago la paga el comercio y los cupones los pone cada comercio: no restan a Trappi. El costo operativo es una estimación por km de la configuración, no un gasto pagado. Los abonos cuentan el día que se marcaron como pagados.</p>
   </div></div>
   <div class="panel"><div class="panel-header"><h2>Saldos de hoy</h2><a class="muted-small" href="/admin/finanzas">ver detalle</a></div><div class="panel-body">
     <dl class="kv fin-kv">
@@ -57,6 +85,8 @@
       <dt>Trappi les debe a comercios</dt><dd>{{ ars(totals.merchant_owed) }}</dd>
       <dt>Comercios le deben a Trappi</dt><dd>{{ ars(totals.merchant_owes) }}</dd>
       <dt>Ganancias de repartidores a liquidar</dt><dd>{{ ars(totals.earnings_pending) }}</dd>
+      <dt>Puntos sin usar de los clientes <span class="muted-small">· {{ '{:,}'.format(pts.points).replace(',', '.') }} puntos</span></dt><dd>{{ ars(pts.value) }}</dd>
+      <dt class="muted-small">De eso pondría Trappi ({{ pts.trappi_pct }} %) si los canjean</dt><dd class="{{ 'neg' if pts.trappi }}">{{ ars(-pts.trappi) }}</dd>
     </dl>
   </div></div>
   {% if now.by_city|length > 1 %}<div class="panel"><div class="panel-header"><h2>Por ciudad</h2></div>

@@ -99,6 +99,7 @@ export default function OrderScreen() {
         </View>
       )}
       {cancelled && <View style={[st.card, { backgroundColor: colors.badSoft, borderColor: colors.badSoft }]}><Text style={{ color: colors.bad, fontWeight: '700' }}>{o.delivery_issue ? 'Cancelamos este pedido porque no se pudo entregar.' : 'El local canceló este pedido.'}</Text></View>}
+      {!!o.substitutions?.length && <SubstitutionCard o={o} token={saved.token} onDone={res.refresh} />}
       {!!o.weight && <WeightCard o={o} token={saved.token} onDone={res.refresh} />}
       {!!o.pay_path && (
         <View style={[st.card, { borderColor: '#009EE3', borderWidth: 2 }]}>
@@ -124,8 +125,10 @@ export default function OrderScreen() {
         {o.items.map((it, i) => (
           <View key={i} style={[ui.row, { alignItems: 'flex-start', marginBottom: 6 }]}>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: colors.ink }}>{it.quantity}× {it.name}</Text>
+              <Text style={[{ color: colors.ink }, it.removed && { textDecorationLine: 'line-through', color: colors.muted }]}>{it.quantity}× {it.name}</Text>
               {!!it.modifiers_text && <Text style={ui.muted}>+ {it.modifiers_text}</Text>}
+              {it.removed && <Text style={ui.muted}>No había: no se cobra</Text>}
+              {!!it.replaced_name && <Text style={ui.muted}>En vez de {it.replaced_name}</Text>}
             </View>
             <Text style={{ color: colors.ink }}>{money(it.line_total)}</Text>
           </View>
@@ -315,6 +318,49 @@ function Pin({ pin, name, receiver }: { pin: string; name?: string | null; recei
       <View style={st.pinDigits} accessibilityLabel={`PIN ${pin.split('').join(' ')}`}>
         {pin.split('').map((d, i) => <View key={i} style={st.pinBox}><Text style={st.pinDigit}>{d}</Text></View>)}
       </View>
+    </View>
+  );
+}
+
+/** Market: no había un producto. Si te ofrecen otro, lo aceptás o pedís que lo saquen (si no contestás a tiempo, se saca solo). */
+function SubstitutionCard({ o, token, onDone }: { o: Order; token: string; onDone: () => void }) {
+  const [busy, setBusy] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const subs = o.substitutions ?? [];
+  const asked = subs.filter(s => s.status === 'asked');
+  useEffect(() => {
+    if (!asked.length) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [asked.length]);
+  const answer = async (itemId: number, accept: boolean) => {
+    setBusy(itemId); setErr(null);
+    try { await api.substitutionAnswer(o.id, token, itemId, accept); onDone(); } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo enviar.'); onDone(); } finally { setBusy(null); }
+  };
+  const left = (iso?: string | null) => {
+    const s = Math.max(0, Math.floor(((iso ? Date.parse(iso) : now) - now) / 1000));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+  return (
+    <View style={[st.card, asked.length > 0 && { borderColor: '#6D28D9', borderWidth: 2, backgroundColor: '#F5F0FF' }]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Ill e="🛒" size={24} /><Text style={st.stepLabel}>{asked.length ? 'Faltó algo en tu pedido' : 'Cambios en tu pedido'}</Text></View>
+      {subs.map(s => s.status === 'asked' ? (
+        <View key={s.item_id} style={{ marginTop: 8 }}>
+          <Text style={{ color: colors.ink }}>No quedó <Text style={{ fontWeight: '900' }}>{s.quantity > 1 ? `${s.quantity}× ` : ''}{s.name}</Text>. ¿Te mandamos <Text style={{ fontWeight: '900' }}>{s.sub_name}</Text> ({money(s.new_price ?? 0)})?</Text>
+          <Text style={[ui.muted, { marginTop: 2 }]}>{(s.diff ?? 0) === 0 ? 'Mismo precio.' : (s.diff ?? 0) < 0 ? `${money(-(s.diff ?? 0))} menos.` : `${money(s.diff ?? 0)} más.`} Contestá en {left(s.expires_at)}; si no, lo sacamos y no te lo cobramos.</Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+            <Button title="Sí, dale" onPress={() => answer(s.item_id, true)} loading={busy === s.item_id} disabled={busy !== null} style={{ flex: 1 }} />
+            <Button title="Sacalo" variant="ghost" onPress={() => answer(s.item_id, false)} disabled={busy !== null} style={{ flex: 1 }} />
+          </View>
+        </View>
+      ) : (
+        <Text key={s.item_id} style={{ color: colors.ink, marginTop: 6 }}>
+          {s.status === 'accepted' ? `↻ ${s.name} → ${s.sub_name}` : `✕ Sin ${s.name}: no se cobra`}
+        </Text>
+      ))}
+      {!!o.refund_due && <Text style={[ui.muted, { marginTop: 6 }]}>Pagaste online: te devolvemos {money(o.refund_due)} a tu Mercado Pago.</Text>}
+      {!!err && <Text style={{ color: colors.bad, marginTop: 6 }}>{err}</Text>}
     </View>
   );
 }

@@ -471,6 +471,7 @@ class Order(TimestampMixin, Base):
     points_discount: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2))  # descuento por puntos (mitad Trappi, mitad comercio)
     voucher_id: Mapped[Optional[int]] = mapped_column(Integer, index=True)  # RetentionVoucher usado (sin FK: se referencian entre si)
     voucher_discount: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2))  # descuento de retencion (lo pone Trappi)
+    refund_due: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2))  # pago online: lo que hay que devolverle por faltantes (lo hace Trappi a mano)
     # mandado (Trappi Mandados): se retira en una direccion propia, no en un local
     pickup_address: Mapped[Optional[str]] = mapped_column(String(255))
     pickup_lat: Mapped[Optional[float]] = mapped_column(Float)
@@ -579,6 +580,16 @@ class OrderItem(Base):
     weight_grams: Mapped[Optional[int]] = mapped_column(Integer)  # producto por peso: cuanto pidio (unit_price ya es el de ese peso)
     price_per_kg: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2))  # por peso: el precio por kg con extras, fijo al pedir
     weight_real_grams: Mapped[Optional[int]] = mapped_column(Integer)  # por peso: lo que peso al prepararlo (lo carga el local)
+    # Trappi Market: armado del pedido (ya esta en la bolsa / no habia)
+    picked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    missing: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    # reemplazo de un faltante: lo que se le ofrecio al cliente y que contesto (asked|accepted|removed)
+    sub_product_id: Mapped[Optional[int]] = mapped_column(Integer)
+    sub_name: Mapped[Optional[str]] = mapped_column(String(180))
+    sub_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2))
+    sub_status: Mapped[Optional[str]] = mapped_column(String(12))
+    sub_asked_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    replaced_name: Mapped[Optional[str]] = mapped_column(String(180))  # aceptado: lo que habia pedido originalmente
     order: Mapped[Order] = relationship(back_populates="items")
     product: Mapped[Optional["Product"]] = relationship(lazy="select")
 

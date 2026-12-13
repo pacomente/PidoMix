@@ -65,6 +65,7 @@ SECTIONS = {
     'whatsapp': ('WhatsApp con agente', 'Cuánto le cobra Trappi a cada local por cada mensaje que sale por su WhatsApp (en pesos, se descuenta en su liquidación). '
                  'Cuando el número está en la cuenta de Trappi, Trappi le paga a Meta en dólares; el local solo ve este cargo. Cada local puede tener el suyo.'),
     'site': ('Web institucional', 'La página "Conocé Trappi" (/nosotros): quiénes son, zonas, y cómo se suman locales, repartidores y empresas de transporte. La tienda sigue igual.'),
+    'finance': ('Finanzas', 'Lo que cuesta mantener Trappi por mes. Se carga desde el tablero financiero.'),
     'commercial': ('Configuración comercial', 'Planes de Trappi y cómo te contactan los comercios que se quieren sumar. Los comercios se dan de alta solo desde el panel, después de hablar por WhatsApp.'),
 }
 
@@ -85,6 +86,15 @@ OPTIONS = [
     Option('app_clientes_enabled', 'bool', True, 'App de clientes activa', 'Apagada, la app muestra el mensaje de mantenimiento.', 'apps'),
     Option('app_clientes_message', 'str', MAINTENANCE, 'Mensaje de la app de clientes apagada', section='apps'),
     Option('app_clientes_min_version', 'version', '1.0.0', 'Versión mínima de la app de clientes', 'Las versiones anteriores tienen que actualizar para seguir usándola (ej: 1.2.0).', 'apps'),
+    Option('fixed_monthly_cost', 'float', 0.0, 'Costo fijo mensual de la plataforma ($)',
+           'Servidor, base de datos, dominio y servicios. El tablero financiero lo resta del resultado y calcula cuántos pedidos hacen falta para no perder.',
+           'finance', min=0, max=1_000_000_000),
+    Option('market_enabled', 'bool', True, 'Trappi Market activo en la app',
+           'Apagado, la tarjeta de Trappi Market desaparece del inicio (el local y su comandera siguen igual). Sirve para cortar el Market sin borrar el slug.', 'apps'),
+    Option('market_store_slug', 'str', '', 'Trappi Market: el local de Trappi',
+           'El slug del local propio de Trappi (por ejemplo "trappi-market"). Sale arriba de todo en el inicio de la app, con su diseño noche y lima. Vacío: sin Market.', 'apps'),
+    Option('tiendas_enabled', 'bool', True, 'Sección Tiendas en la app',
+           'Junta los comercios que no son comida (ferretería, librería, regalos, mascotas, celulares, vivero, ropa) en su propia sección del inicio.', 'apps'),
     Option('app_clientes_latest_version', 'version', '', 'Última versión publicada de la app de clientes',
            'Las versiones anteriores ven un aviso que se puede cerrar: "Hay una versión nueva" con el botón Actualizar (no bloquea). '
            'Cargala recién cuando Google Play ya la tenga publicada. Vacío: sin aviso.', 'apps'),

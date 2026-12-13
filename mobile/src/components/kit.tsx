@@ -29,6 +29,16 @@ export const RUBRO_LOOK: Record<string, { grad: GradColors; ills: string[]; soft
   panaderia: { grad: ['#FCD34D', '#D97706'], ills: ['🥖', '🥐'], soft: '#FEF6C3' },
   cafeteria: { grad: ['#D6A77A', '#92400E'], ills: ['🥐', '☕'], soft: '#FFF3E2' },
   fiambreria: { grad: ['#FDE68A', '#D97706'], ills: ['🥓', '🧀'], soft: '#FEF6C3' },
+  // Trappi Market: noche y lima (el local propio de Trappi)
+  market: { grad: ['#3B1F7A', '#160B2E'], ills: ['🧊', '🍺', '🛒'], soft: '#F4FCE0' },
+  // Tiendas: los rubros que no son comida
+  ferreteria: { grad: ['#FDBA74', '#EA580C'], ills: ['🔧'], soft: '#FFF3E2' },
+  libreria: { grad: ['#93C5FD', '#2563EB'], ills: ['📓'], soft: '#E6F0FF' },
+  regalos: { grad: ['#F9A8D4', '#DB2777'], ills: ['🎁'], soft: '#FFE4EC' },
+  mascotas: { grad: ['#86EFAC', '#16A34A'], ills: ['🐾'], soft: '#E6F8EE' },
+  celulares: { grad: ['#C4B5FD', '#7C3AED'], ills: ['📱'], soft: '#F3E8FF' },
+  vivero: { grad: ['#86EFAC', '#15803D'], ills: ['🪴'], soft: '#E6F8EE' },
+  ropa: { grad: ['#D8B4FE', '#9333EA'], ills: ['👟'], soft: '#F3E8FF' },
 };
 const DEFAULT_LOOK = { grad: ['#8B5CF6', '#6C2BD9'] as GradColors, ills: ['🛍️'], soft: '#F3E8FF' };
 export const lookOf = (key?: string | null, emoji?: string | null) => {

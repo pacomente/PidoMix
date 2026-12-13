@@ -23,6 +23,10 @@ export type Store = {
   id: number;
   slug: string;
   name: string;
+  /** Trappi Market: el local propio de Trappi (diseño noche y lima) */
+  market?: boolean;
+  /** abierto: hasta qué hora ("Abierto hasta las 02:00") */
+  closes_text?: string | null;
   category: string | null;
   description: string | null;
   logo_url: string | null;
@@ -148,6 +152,9 @@ export type Home = {
   cities?: City[];
   /** ahora en la ciudad: cuántos repartidores conectados (solo el número) */
   live?: { couriers: number };
+  /** Trappi Market (el local de Trappi) y Tiendas (comercios que no son comida): las dos entradas de arriba del inicio */
+  market?: Store | null;
+  tiendas?: { count: number } | null;
 };
 
 export type CartLine = { product_id: number; quantity: number; modifiers: number[]; name: string; unit_price: number; modifiers_text: string | null; store_slug: string; store_name: string;
@@ -212,6 +219,11 @@ export type Tier = { key: TierKey; label: string; emoji: string; bonus: number; 
 
 export type OrderStep = { status: string; label: string; done: boolean; current: boolean; at: string | null };
 
+export type Substitution = {
+  item_id: number; status: 'asked' | 'accepted' | 'removed'; name: string; quantity: number; sub_name: string | null;
+  old_price?: number; new_price?: number; diff?: number; expires_at?: string | null;
+};
+
 export type Order = {
   id: number;
   status: string;
@@ -226,7 +238,8 @@ export type Order = {
   delivery_method: 'delivery' | 'retiro';
   address: string | null;
   steps: OrderStep[];
-  items: { product_id?: number; name: string; quantity: number; unit_price?: number; line_total: number; modifiers_text: string | null; image_url?: string | null; available?: boolean; current_price?: number | null; grams?: number | null }[];
+  items: { product_id?: number; name: string; quantity: number; unit_price?: number; line_total: number; modifiers_text: string | null; image_url?: string | null; available?: boolean; current_price?: number | null; grams?: number | null;
+    /** Market: se sacó porque no había / reemplazo aceptado (lo que había pedido) */ removed?: boolean; replaced_name?: string | null }[];
   subtotal: number;
   shipping: number;
   discount: number;
@@ -254,6 +267,10 @@ export type Order = {
   table_name?: string | null;
   /** Trappi Mandados: qué se manda, dónde se retira y quién recibe (null en un pedido de un local) */
   errand?: Errand | null;
+  /** Market: faltantes. status asked = hay que contestar antes de expires_at (si no, se saca y no se cobra) */
+  substitutions?: Substitution[];
+  /** pagó online y faltó algo: lo que le devuelven */
+  refund_due?: number | null;
   weight?: { status: 'ok' | 'pending' | 'accepted' | 'rejected' | 'fixed' | null; adjusts: boolean; diff: number; margin: number;
     lines: { id: number; name: string; ordered: number; real: number | null; old: number; new: number | null; pct: number | null }[] } | null;
   rubro?: string;
@@ -355,3 +372,6 @@ export type Errand = {
   pickup: { address: string; lat: number; lng: number; name?: string; phone?: string; note?: string };
   recipient: { name?: string; phone?: string; note?: string };
 };
+
+/** Tiendas: los comercios que no son comida, con sus rubros para filtrar. */
+export type TiendaRubro = { id: number; name: string; key: string; label: string; emoji: string; count: number };

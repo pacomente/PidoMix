@@ -10,6 +10,7 @@ import { Carousel, openRubro, ProductTile, Section } from '@/components/market';
 import { BigStoreCard, MiniStoreCard } from '@/components/store-card';
 import { Empty, ErrorState, Loading } from '@/components/ui';
 import { UpdateBanner } from '@/components/update-banner';
+import { VerticalTiles } from '@/components/verticals';
 import { api } from '@/lib/api';
 import { weightLabel } from '@/lib/cart';
 import { money } from '@/lib/format';
@@ -136,6 +137,7 @@ export default function HomeScreen() {
 
       <UpdateBanner app={config.data?.app} />
       {current && <CurrentOrder o={current} />}
+      <VerticalTiles market={data.market} tiendas={data.tiendas} />
 
       {/* rubros con ilustración: los más usados en grande */}
       <View style={st.rubros}>

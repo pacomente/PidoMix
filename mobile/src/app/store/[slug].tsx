@@ -8,6 +8,7 @@ import { Linking, Pressable, RefreshControl, ScrollView, SectionList, StyleSheet
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Grad, Ill, lookOf, RubroCover } from '@/components/kit';
+import { MarketView } from '@/components/market-view';
 import { HappyHour, mainPromo, promoFor, PromoTag } from '@/components/promos';
 import { UsualCard } from '@/components/rubro-options';
 import { StoreBadge, shipText } from '@/components/store-card';
@@ -111,6 +112,17 @@ export default function StoreScreen() {
   const jump = (i: number) => { setActive(i); list.current?.scrollToLocation({ sectionIndex: i, itemIndex: 0, viewOffset: insets.top + 70, animated: true }); };
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const tileProps = { canOrder, qtyOf, add, less };
+
+  // Trappi Market: su propia vista (encabezado noche, categorías ilustradas, promo en lima y «Lo más pedido»)
+  if (s.market) {
+    return (
+      <>
+        <Stack.Screen options={{ headerShown: false }} />
+        <MarketView store={s} menu={menu ?? []} promos={promos ?? []} fav={fav} onFav={() => toggleFavorite(s.slug)} onBack={back} refreshing={res.refreshing} onRefresh={res.refresh}
+          canOrder={canOrder} qtyOf={qtyOf} add={add} less={less} cartCount={cartHere ? cartCount : 0} cartTotal={cartTotal} onCart={() => router.push('/cart')} />
+      </>
+    );
+  }
 
   const searchBox = (
     <>

@@ -1,0 +1,86 @@
+{# Trappi Market: tablero de armado. Nuevos → Armando → Listos para salir. Los listos usan la tarjeta de siempre (repartidor, códigos, chat). #}
+{% from 'admin/_comandas_board.html' import card, ic, money, status_form with context %}
+{% macro thumb(name) %}{% set v = visual(name, default='🛒') %}{{ ill(v.emoji, 30, 'mk-th') }}{% endmacro %}
+{% macro start_form(o, label='Empezar a armar') %}
+<form method="post" action="/admin/comandas/armar/{{ o.id }}/empezar" class="js-status mk-go" data-status="CONFIRMADO" data-order="{{ o.id }}">{{ csrf_input() }}<button class="k-btn mk-main">{{ label }}</button></form>
+{% endmacro %}
+
+<div id="board-data" hidden data-pending="{{ pending|map(attribute='id')|join(',') }}"
+     data-counts="{{ mk_new|length }},{{ mk_picking|length }},{{ mk_ready|length + mk_on_way|length }}"
+     data-summary="{% for o in pending %}#{{ o.id }} · {{ o.customer.first_name if o.customer else 'Cliente' }} · {{ money(o.total) }}{{ '\n' if not loop.last }}{% endfor %}"></div>
+
+<div class="mk-stats" aria-label="Números de hoy">
+  <div><small>En curso</small><b>{{ mk_new|length + mk_picking|length + mk_ready|length }}</b></div>
+  <div><small>Armado promedio hoy</small><b>{{ mstats.avg }}{% if mstats.avg != '—' %} min{% endif %}</b></div>
+  <div class="{{ 'warn' if mstats.missing }}"><small>Faltantes hoy</small><b>{{ mstats.missing }}</b></div>
+  <div><small>Pedidos hoy</small><b>{{ mstats.orders }} · {{ money(mstats.sales) }}</b></div>
+</div>
+
+<div class="k-board mk-board">
+  {# ---------- Nuevos ---------- #}
+  <section class="k-col mk-col {{ 'has-orders' if mk_new }}">
+    <h2><span>Nuevos</span><b>{{ mk_new|length }}</b></h2>
+    <div class="k-list">
+    {% for o in mk_new %}{% set p = pk[o.id] %}
+      <article class="k-card mk-card mk-new col-nuevos" data-created="{{ o.created_at.isoformat() }}Z" data-limit="3">
+        <header class="mk-head"><span class="mk-num">#{{ o.id }}</span><span class="mk-who">{{ o.customer.first_name if o.customer else 'Cliente' }} · {{ o.items|sum(attribute='quantity') }} productos</span>
+          <span class="k-timer mk-timer"><small>hace</small><b>{{ minutes_since(o.created_at) }}</b><small>min</small></span></header>
+        <div class="mk-thumbs">{% for it in o.items[:5] %}<span title="{{ it.quantity }}× {{ it.product_name }}">{{ thumb(it.product_name) }}</span>{% endfor %}{% if o.items|length > 5 %}<em>+{{ o.items|length - 5 }}</em>{% endif %}</div>
+        <div class="mk-tags">
+          {% if p.cold %}<span class="mk-tag cold">❄ Lleva frío</span>{% endif %}
+          <span class="mk-tag">{% if o.delivery_method == 'delivery' %}{{ ic('moto') }}Delivery{% else %}{{ ic('bag') }}Retira{% endif %}</span>
+          <span class="mk-tag">{{ {'mercadopago': 'Mercado Pago', 'efectivo': 'Efectivo', 'transferencia': 'Transferencia'}.get(o.payment_method, o.payment_method|capitalize) }} {{ money(o.total) }}</span>
+          {% if o.scheduled_for %}<span class="mk-tag warn">Programado {{ to_local(o.scheduled_for).strftime('%H:%M') }}</span>{% endif %}
+        </div>
+        {% if o.notes %}<p class="mk-note">✏️ {{ o.notes }}</p>{% endif %}
+        <div class="mk-actions">
+          {% if payments.awaiting_online(o) %}<span class="k-btn mk-main" aria-disabled="true">💳 Esperando el pago</span>{% else %}{{ start_form(o) }}{% endif %}
+          {{ status_form(o, 'CANCELADO', 'Rechazar', 'reject', '¿Rechazar el pedido #' ~ o.id ~ '? El cliente lo va a ver cancelado.') }}
+        </div>
+      </article>
+    {% else %}<div class="k-empty"><span>🔔</span><b>Sin pedidos nuevos</b><small>Cuando entre uno va a sonar la alarma.</small></div>{% endfor %}
+    </div>
+  </section>
+
+  {# ---------- Armando ---------- #}
+  <section class="k-col mk-col mk-col-wide {{ 'has-orders' if mk_picking }}">
+    <h2><span>Armando</span><b>{{ mk_picking|length }}</b></h2>
+    <div class="k-list">
+    {% for o in mk_picking %}{% set p = pk[o.id] %}{% set started = p.started %}
+      <article class="k-card mk-card col-cocina" data-created="{{ started.isoformat() }}Z" data-limit="{{ target }}" data-ready="{{ p.due.isoformat() }}Z">
+        <header class="mk-head"><span class="mk-num">#{{ o.id }}</span><span class="mk-who">{{ o.customer.first_name if o.customer else 'Cliente' }}{% if o.delivery_method == 'delivery' %} · Delivery{% else %} · Retira{% endif %}</span>
+          <span class="k-timer mk-timer"><b>{{ minutes_since(started) }}</b><small>min</small><em class="k-due"></em></span></header>
+        <div class="mk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="{{ p.total }}" aria-valuenow="{{ p.done }}"><i style="width:{{ p.pct }}%"></i></div>
+        <p class="mk-sub"><b>{{ p.picked }} de {{ p.total }}</b> en la bolsa{% if p.pending %} · falta tildar: {{ p.pending|map(attribute='product_name')|join(', ') }}{% endif %}</p>
+        {% if p.missing %}<div class="mk-miss">⚠ No hay (sin resolver): <b>{{ p.missing|map(attribute='product_name')|join(', ') }}</b>.
+          {% if o.call_if_missing %}El cliente pidió que lo llamen.{% else %}Ofrecele un reemplazo desde «Abrir armado».{% endif %}
+          {% if o.customer and wa_link(o.customer.phone) %}<a target="_blank" rel="noopener" href="{{ wa_link(o.customer.phone, 'Hola ' ~ o.customer.first_name ~ ', te escribimos de Trappi Market por tu pedido #' ~ o.id ~ ': no nos quedó ' ~ p.missing|map(attribute='product_name')|join(', ') ~ '. ¿Te lo cambiamos por otro o lo sacamos?') }}">Escribirle por WhatsApp</a>{% endif %}</div>{% endif %}
+        {% if p.asked %}<div class="mk-asks">⏳ Esperando a {{ o.customer.first_name if o.customer else 'el cliente' }}: {% for it in p.asked %}¿<b>{{ it.sub_name }}</b> en vez de {{ it.product_name }}?{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
+        {% if p.swapped or p.removed %}<p class="mk-sub">{% for it in p.swapped %}↻ {{ it.replaced_name }} → <b>{{ it.product_name }}</b>{{ ' · ' if not loop.last or p.removed }}{% endfor %}{% for it in p.removed %}✕ Sin {{ it.product_name }}{{ ' · ' if not loop.last }}{% endfor %}</p>{% endif %}
+        {% if o.refund_due %}<div class="mk-refund">💳 Pagó online: hay que devolverle {{ money(o.refund_due) }} desde Mercado Pago.</div>{% endif %}
+        {% if p.cold %}<span class="mk-tag cold">❄ El frío va último</span>{% endif %}
+        <div class="mk-actions">
+          <a class="k-btn mk-ghost" href="/admin/comandas/armar/{{ o.id }}">📱 Abrir armado</a>
+          {% if o.status.value == 'CONFIRMADO' %}{{ start_form(o) }}
+          {% else %}{{ status_form(o, 'LISTO', 'Bolsa lista', 'mk-main', ('Faltan tildar ' ~ p.pending|length ~ ' productos del pedido #' ~ o.id ~ '. ¿Está lista igual?') if p.pending else '') }}{% endif %}
+          <button type="button" class="k-btn icon" data-print="{{ o.id }}" title="Imprimir ticket" aria-label="Imprimir ticket del pedido #{{ o.id }}">{{ ic('print') }}</button>
+        </div>
+      </article>
+    {% else %}<div class="k-empty"><span>🛒</span><b>Nada armándose</b><small>Tocá «Empezar a armar» en un pedido nuevo.</small></div>{% endfor %}
+    </div>
+  </section>
+
+  {# ---------- Listos para salir ---------- #}
+  <section class="k-col mk-col {{ 'has-orders' if mk_ready or mk_on_way }}">
+    <h2><span>Listos para salir</span><b>{{ mk_ready|length }}</b></h2>
+    <div class="k-list">
+      {% for o in mk_ready %}{{ card(o, 'entregar') }}{% endfor %}
+      {% if not mk_ready and not mk_on_way %}<div class="k-empty"><span>📦</span><b>Nada para despachar</b><small>Las bolsas listas aparecen acá.</small></div>{% endif %}
+    </div>
+    {% if mk_on_way %}<div class="k-onway" aria-label="En camino"><b class="k-onway-t">{{ ic('moto') }}En camino · {{ mk_on_way|length }}</b>
+      {% for o in mk_on_way %}{% if o.delivery_failed_at or o.pickup_paid is not none %}{{ card(o, 'entregar') }}{% else %}
+      <div class="k-onway-row" data-created="{{ o.created_at.isoformat() }}Z"><b>#{{ o.id }}</b><span>{{ o.courier.name if o.courier else 'Cadete' }}</span><small>{{ o.customer.first_name if o.customer else '' }}{% if o.address %} · {{ o.address }}{% endif %}</small>
+        <em title="Salió del local">{% set out = since(o, 'EN_CAMINO') %}{{ minutes_since(out) if out else '—' }}'</em></div>
+      {% endif %}{% endfor %}</div>{% endif %}
+  </section>
+</div>
