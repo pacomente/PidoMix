@@ -48,7 +48,7 @@ def order_profit(order: Order) -> dict:
         'breakdown': b, 'profit': profit, 'status': status, 'causes': causes if status != 'gain' else [],
         'margin_pct': (profit / total * 100).quantize(Decimal('0.1')) if total > 0 else None,
         'commission': b['commission'], 'shipping_collected': collected, 'courier_pay': courier, 'operating_cost': b['operating_cost'] if b['fleet'] else ZERO,
-        'logistics_margin': b['logistics_margin'], 'fleet': b['fleet'],
+        'logistics_margin': b['logistics_margin'], 'fleet': b['fleet'], 'order': order,
     }
 
 
@@ -113,6 +113,9 @@ class Bucket:
     loss_amount: Decimal = ZERO
     points_trappi: Decimal = ZERO  # la parte de los Puntos Trappi que pone Trappi (ya restada de profit)
     voucher: Decimal = ZERO        # descuentos de retención (los pone Trappi, ya restados de profit)
+    table_orders: int = 0          # pedidos desde la mesa (QR)
+    table_commission: Decimal = ZERO
+    caja: Decimal = ZERO           # Trappi Caja: comisiones + abono − puntos que pone Trappi (por día, para el gráfico)
 
     def add(self, p: dict) -> None:
         b = p['breakdown']
@@ -127,6 +130,9 @@ class Bucket:
         self.profit += p['profit']
         self.points_trappi += b['points_trappi']
         self.voucher += b['voucher']
+        if getattr(p.get('order'), 'table_name', None):
+            self.table_orders += 1
+            self.table_commission += p['commission']
         if p['status'] == 'loss':
             self.loss_orders += 1
             self.loss_amount += p['profit']
@@ -152,12 +158,26 @@ class Summary:
     cancelled: int = 0
     cancelled_cost: Decimal = ZERO   # viajes pagados y reintegros de pedidos cancelados
     subscriptions: Decimal = ZERO    # abonos mensuales cobrados en el período
+    caja_sales: int = 0              # Trappi Caja: ventas del mostrador (sin anuladas)
+    caja_gmv: Decimal = ZERO
+    caja_commission: Decimal = ZERO  # comisión de Trappi por cada venta (neto de anuladas)
+    caja_fees: Decimal = ZERO        # abono mensual de la caja
+    caja_points: Decimal = ZERO      # parte de los Puntos Trappi que pone Trappi en el mostrador
     lines: list = field(default_factory=list)  # (order, profit) de cada pedido entregado
 
     @property
     def net(self) -> Decimal:
-        """Resultado de Trappi en el período: pedidos + abonos − lo que costaron los cancelados."""
-        return self.total.profit + self.subscriptions - self.cancelled_cost
+        """Resultado de Trappi en el período: pedidos + abonos + Trappi Caja − lo que costaron los cancelados."""
+        return self.total.profit + self.subscriptions + self.caja - self.cancelled_cost
+
+    @property
+    def caja(self) -> Decimal:
+        return self.caja_commission + self.caja_fees - self.caja_points
+
+    @property
+    def app_commission(self) -> Decimal:
+        """Comisiones de los pedidos por la app y la web (sin la mesa)."""
+        return self.total.commission - self.total.table_commission
 
     @property
     def cancel_rate(self) -> Decimal | None:
@@ -202,7 +222,42 @@ def summarize(db: Session, p: Period, city_id: int | None = None, store_id: int 
     if store_id:
         subs = subs.where(SubscriptionPayment.store_id == store_id)
     s.subscriptions = Decimal(db.scalar(subs) or 0).quantize(Decimal('0.01'))
+    _caja(db, s, p, city_id, store_id)
     return s
+
+
+CAJA_KINDS = ('pos_commission', 'pos_fee', 'pos_points')
+
+
+def _caja(db: Session, s: 'Summary', p: Period, city_id: int | None, store_id: int | None) -> None:
+    """Trappi Caja desde el libro de movimientos (lo que de verdad se le cobra al local, con las anuladas descontadas):
+    pos_commission y pos_fee los debe el local (monto negativo = ingreso de Trappi); pos_points lo pone Trappi."""
+    from ..models import PosSale
+    scope = []
+    if city_id:
+        scope.append(LedgerEntry.store_id.in_(select(Store.id).where(Store.city_id == city_id)))
+    if store_id:
+        scope.append(LedgerEntry.store_id == store_id)
+    rows = db.execute(select(LedgerEntry.kind, LedgerEntry.amount, LedgerEntry.created_at).where(
+        LedgerEntry.account == 'merchant', LedgerEntry.kind.in_(CAJA_KINDS), LedgerEntry.created_at >= p.start, LedgerEntry.created_at < p.end, *scope)).all()
+    for kind, amount, at in rows:
+        amount = Decimal(amount or 0)
+        income = -amount  # para Trappi: lo que debe el local (negativo) suma; lo que pone Trappi (positivo) resta
+        if kind == 'pos_commission':
+            s.caja_commission += -amount
+        elif kind == 'pos_fee':
+            s.caja_fees += -amount
+        else:
+            s.caja_points += amount
+        s.by_day.setdefault(to_local(at).date(), Bucket()).caja += income
+    # por cuando se subió (como el libro): la caja puede vender sin internet y subir después
+    sales = [PosSale.voided.is_(False), PosSale.created_at >= p.start, PosSale.created_at < p.end]
+    if city_id:
+        sales.append(PosSale.store_id.in_(select(Store.id).where(Store.city_id == city_id)))
+    if store_id:
+        sales.append(PosSale.store_id == store_id)
+    n, gmv = db.execute(select(func.count(PosSale.id), func.coalesce(func.sum(PosSale.total), 0)).where(*sales)).one()
+    s.caja_sales, s.caja_gmv = n or 0, Decimal(gmv or 0).quantize(Decimal('0.01'))
 
 
 def change(now: Decimal | int | None, before: Decimal | int | None) -> Decimal | None:
@@ -224,9 +279,14 @@ def break_even(db: Session, fixed_monthly: Decimal, now: datetime | None = None,
     last = summarize(db, period('30d', now), city_id)
     month = summarize(db, period('mes', now), city_id)
     per_order = (last.total.profit / last.total.orders).quantize(Decimal('0.01')) if last.total.orders else None
-    needed = math.ceil(fixed_monthly / per_order) if per_order and per_order > 0 else None  # para arriba: 47,1 pedidos son 48
+    other = last.net - last.total.profit  # caja + abonos − cancelados de los últimos 30 días
+    rest = max(ZERO, fixed_monthly - other)
+    if rest == 0:
+        needed = 0  # la caja y los abonos ya cubren el costo fijo
+    else:
+        needed = math.ceil(rest / per_order) if per_order and per_order > 0 else None  # para arriba: 47,1 pedidos son 48
     covered = month.net
-    return {'fixed': fixed_monthly, 'per_order': per_order, 'needed': needed, 'month_orders': month.total.orders, 'month_net': covered,
+    return {'fixed': fixed_monthly, 'per_order': per_order, 'needed': needed, 'other': other, 'month_orders': month.total.orders, 'month_net': covered,
             'month_left': max(0, needed - month.total.orders) if needed is not None else None,
             'month_gap': max(ZERO, fixed_monthly - covered), 'month_result': covered - fixed_monthly,
             'pct': min(100, int(covered / fixed_monthly * 100)) if covered > 0 else 0}

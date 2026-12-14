@@ -1557,7 +1557,7 @@ def test_profit_per_order_and_dashboard(env):
         db, _ = get_order(1)
         s = profit.summarize(db, profit.period("7d"))
         assert s.total.orders >= 2 and s.total.loss_orders >= 1 and s.total.loss_amount <= loss
-        assert s.net == s.total.profit + s.subscriptions - s.cancelled_cost
+        assert s.net == s.total.profit + s.subscriptions + s.caja - s.cancelled_cost
         assert s.total.gmv == sum((x.gmv for x in s.by_day.values()), D("0"))
         db.close()
         admin = admin_client()
@@ -1597,8 +1597,9 @@ def test_costo_fijo_y_punto_de_equilibrio(env):
         last = profit.summarize(db, profit.period("30d"))
         per = (last.total.profit / last.total.orders).quantize(D("0.01"))
         assert be["per_order"] == per
-        if per > 0:
-            assert be["needed"] * per >= 35000 > (be["needed"] - 1) * per
+        rest = max(D("0"), D("35000") - be["other"])  # la caja y los abonos achican lo que tienen que cubrir los pedidos
+        if per > 0 and rest > 0:
+            assert be["needed"] * per >= rest > (be["needed"] - 1) * per
         assert be["month_result"] == profit.summarize(db, profit.period("mes")).net - 35000
         assert profit.break_even(db, D("0")) is None
         db.close()

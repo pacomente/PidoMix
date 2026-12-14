@@ -140,6 +140,32 @@ def test_caja_completa(env):
     setting(pos_commission_percent=0, pos_monthly_fee=0, loyalty_enabled=False)
 
 
+def test_la_caja_suma_al_tablero_financiero(env):
+    """Lo que Trappi gana con la caja (comisión por venta y abono, sin las anuladas) entra en el resultado del tablero."""
+    from datetime import datetime
+    from app.db import SessionLocal
+    from app.models import PosSale
+    from app.services import profit
+    with SessionLocal() as db:
+        sales = db.query(PosSale).all()
+        assert sales and any(x.voided for x in sales)  # viene de test_caja_completa: hay una anulada
+        live = [x for x in sales if not x.voided]
+        s = profit.summarize(db, profit.period("hoy"))
+        assert s.caja_sales == len(live)
+        assert s.caja_commission == sum((Decimal(x.commission) for x in live), Decimal("0"))
+        assert s.caja_fees == Decimal("5000")
+        assert s.caja == s.caja_commission + s.caja_fees - s.caja_points
+        assert s.net == s.total.profit + s.subscriptions + s.caja - s.cancelled_cost
+        today = profit.to_local(datetime.utcnow()).date()
+        assert s.by_day[today].caja == s.caja
+        be = profit.break_even(db, Decimal("1000"))
+        assert be["other"] >= s.caja and be["needed"] == 0  # la caja ya cubre un costo fijo chico
+    c = client()
+    assert c.post("/admin/login", data=ADMIN, follow_redirects=False).status_code == 303
+    page = c.get("/admin/finanzas/tablero?periodo=hoy").text
+    assert "Trappi Caja" in page and "Comisiones de la caja" in page and "Abono de la caja" in page
+
+
 def test_condiciones_por_comercio(env):
     from app.db import SessionLocal
     from app.models import Store
