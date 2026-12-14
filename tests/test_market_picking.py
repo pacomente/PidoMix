@@ -259,7 +259,7 @@ def test_superadmin_ve_el_armado_del_market(env):
     assert "No hay ningún local con el slug «no-existe»" in c.get("/admin/comandas").text
     market("burger-mix")
     page = c.get("/admin/comandas").text
-    assert "Ver armado del Market" in page and "Market · Armado" not in page
+    assert "Armado del Market" in page and "Market · Armado" not in page
     oid = new_order(env)
     page = c.get("/admin/comandas?market=1").text
     assert "Market · Armado" in page and f"#{oid}" in page and "Todas las tiendas" in page
