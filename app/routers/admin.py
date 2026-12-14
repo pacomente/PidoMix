@@ -183,7 +183,10 @@ def image_upload(file: UploadFile | None, folder: str, db: Session | None = None
 
 
 def safe_slug(value: str) -> str:
-    return '-'.join(value.strip().lower().split())
+    """Para la dirección web: sin tildes ni eñes ("Milanesería" -> "milaneseria"), en minúscula y con guiones."""
+    import unicodedata
+    plain = unicodedata.normalize('NFKD', value).encode('ascii', 'ignore').decode()
+    return '-'.join(''.join(c if c.isalnum() else ' ' for c in plain.lower()).split())
 
 
 @router.get('/login', response_class=HTMLResponse)
