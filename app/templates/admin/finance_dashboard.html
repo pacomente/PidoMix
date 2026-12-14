@@ -29,7 +29,7 @@
 .fin-bar i{display:block;height:100%;background:#16A34A;border-radius:8px}
 </style>
 <div class="review-filters">{% for k, label in periods.items() %}<a class="btn small {{ '' if p.key == k else 'secondary' }}" href="?periodo={{ k }}">{{ label }}</a>{% endfor %}</div>
-<p class="muted">{{ p.label }}. Pedidos entregados; se compara con los {{ p.days }} días anteriores. La ganancia de Trappi es la comisión más el margen del envío cuando reparte la flota (lo cobrado menos el pago al cadete y el costo operativo).</p>
+<p class="muted">{{ p.label }}. Pedidos entregados; se compara con los {{ p.days }} días anteriores. La ganancia de Trappi es la comisión más el margen del envío cuando reparte la flota (lo cobrado menos el pago al cadete y el costo operativo). El resultado suma también Trappi Caja (comisiones y abono del mostrador).</p>
 
 <div class="stat-row fin-kpis">
   <div><span>Facturación (lo que pagaron los clientes)</span><b>{{ ars(now.total.gmv) }}</b>{{ delta(now.total.gmv, before.total.gmv, true) }}</div>
@@ -48,7 +48,7 @@
   {% if be %}
   <div class="stat-row fin-kpis fin-be">
     <div><span>Deja cada pedido (últimos 30 días)</span><b class="{{ 'neg' if be.per_order is not none and be.per_order <= 0 }}">{{ ars(be.per_order) if be.per_order is not none else '—' }}</b><small class="delta">ya descontados puntos y descuentos que pone Trappi</small></div>
-    <div><span>Pedidos por mes para no perder</span><b>{{ be.needed if be.needed is not none else '—' }}</b><small class="delta">{% if be.needed is none %}con lo que deja cada pedido hoy no se llega: primero hay que mejorar el margen{% else %}{{ '%.1f'|format(be.needed / 30)|replace('.', ',') }} por día{% endif %}</small></div>
+    <div><span>Pedidos por mes para no perder</span><b>{{ be.needed if be.needed is not none else '—' }}</b><small class="delta">{% if be.needed is none %}con lo que deja cada pedido hoy no se llega: primero hay que mejorar el margen{% elif be.needed == 0 %}la caja y los abonos ya cubren el costo fijo{% else %}{{ '%.1f'|format(be.needed / 30)|replace('.', ',') }} por día{% endif %}{% if be.other > 0 %} · ya descontados {{ ars(be.other) }} de caja y abonos (30 días){% endif %}</small></div>
     <div><span>Este mes</span><b class="{{ 'neg' if be.month_result < 0 else 'pos' }}">{{ ars(be.month_result) }}</b>
       <small class="delta {{ 'bad' if be.month_result < 0 else 'good' }}">{% if be.month_result >= 0 %}costo fijo cubierto con {{ be.month_orders }} pedidos{% elif be.month_left is not none %}{{ be.month_orders }} pedidos · faltan {{ be.month_left }} para cubrir el costo fijo{% else %}{{ be.month_orders }} pedidos · faltan {{ ars(be.month_gap) }}{% endif %}</small>
       <span class="fin-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ be.pct }}" aria-label="Costo fijo cubierto este mes"><i style="width:{{ be.pct }}%"></i></span></div>
@@ -64,13 +64,18 @@
 <div>
   <div class="panel"><div class="panel-header"><h2>De dónde sale el resultado</h2></div><div class="panel-body">
     <dl class="kv fin-kv">
-      <dt>Comisiones</dt><dd>{{ ars(now.total.commission) }}</dd>
+      <dt>Comisiones app y web</dt><dd>{{ ars(now.app_commission) }}</dd>
+      {% if now.total.table_orders %}<dt>Comisiones de la mesa (QR) <span class="muted-small">· {{ now.total.table_orders }} pedidos</span></dt><dd>{{ ars(now.total.table_commission) }}</dd>{% endif %}
       <dt>Envíos cobrados (flota)</dt><dd>{{ ars(now.total.shipping_collected) }}</dd>
       <dt>Pago a repartidores</dt><dd class="neg">{{ ars(-now.total.courier_pay) }}</dd>
       <dt>Costo operativo <span class="muted-small">· estimado (configuración)</span></dt><dd class="neg">{{ ars(-now.total.operating_cost) }}</dd>
       <dt>Puntos Trappi que pone Trappi</dt><dd class="{{ 'neg' if now.total.points_trappi }}">{{ ars(-now.total.points_trappi) }}</dd>
       <dt>Descuentos de retención</dt><dd class="{{ 'neg' if now.total.voucher }}">{{ ars(-now.total.voucher) }}</dd>
       <dt>Ganancia en pedidos</dt><dd><b>{{ ars(now.total.profit) }}</b></dd>
+      {% if now.caja_sales or now.caja %}<dt><b>Trappi Caja</b> <span class="muted-small">· {{ now.caja_sales }} ventas en el mostrador ({{ ars(now.caja_gmv) }})</span></dt><dd></dd>
+      <dt>Comisiones de la caja</dt><dd>{{ ars(now.caja_commission) }}</dd>
+      {% if now.caja_fees %}<dt>Abono de la caja</dt><dd>{{ ars(now.caja_fees) }}</dd>{% endif %}
+      {% if now.caja_points %}<dt>Puntos en el mostrador <span class="muted-small">· parte de Trappi</span></dt><dd class="neg">{{ ars(-now.caja_points) }}</dd>{% endif %}{% endif %}
       <dt>Abonos mensuales cobrados</dt><dd>{{ ars(now.subscriptions) }}</dd>
       <dt>Costo de pedidos cancelados</dt><dd class="{{ 'neg' if now.cancelled_cost }}">{{ ars(-now.cancelled_cost) }} <span class="muted-small">· {{ now.cancelled }} cancelados{% if now.cancel_rate is not none %} ({{ ('%g' % now.cancel_rate|float)|replace('.', ',') }} %){% endif %}</span></dd>
       <dt>Resultado de la operación</dt><dd><b class="{{ 'neg' if now.net < 0 else 'pos' }}">{{ ars(now.net) }}</b></dd>

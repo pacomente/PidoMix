@@ -406,7 +406,7 @@ def finance_dashboard(request: Request, periodo: str = '30d', db: Session = Depe
     now, before = profit.summarize(db, p, cid), profit.summarize(db, p.previous(), cid)
     days = sorted(now.by_day.items())
     gmv_chart = _bars([(profit.day_label(d), b.gmv) for d, b in days])
-    profit_chart = _bars([(profit.day_label(d), b.profit) for d, b in days])
+    profit_chart = _bars([(profit.day_label(d), b.profit + b.caja) for d, b in days])  # pedidos + Trappi Caja
     stores = sorted(now.by_store.items(), key=lambda kv: -kv[1].profit)
     _, _, _, _, totals = _balances(db, u)
     fixed = Decimal(str(platform_settings.get_all(db).get('fixed_monthly_cost') or 0))
