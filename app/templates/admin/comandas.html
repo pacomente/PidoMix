@@ -39,10 +39,13 @@ try { var v = JSON.parse(localStorage.getItem('comandas_vista') || '""'), z = JS
       {% endif %}
       </div></details>
       {% if store.status.value == 'ACTIVA' and mode != 'normal' %}<span class="c-mode-pill">{{ 'Pausado' if mode == 'pause' else '+' ~ mode ~ ' min' }}</span>{% endif %}
-    {% else %}<div class="c-store-name"><b>Todas las tiendas</b><span class="c-state on">Vista de la plataforma</span></div>{% endif %}
+    {% else %}<div class="c-store-name"><b>Todas las tiendas</b><span class="c-state on">Vista de la plataforma</span></div>
+      {% if market_info %}{% if market_info.found %}<a class="c-btn small accept" href="/admin/comandas?market=1">🛒 Ver armado del Market</a>
+      {% else %}<span class="c-busy-note">⚠ No hay ningún local con el slug «{{ market_info.slug }}»: revisá el slug del local y el de Configuración.</span>{% endif %}{% endif %}{% endif %}
   </div>
   <div class="c-alert" id="alert" hidden><span id="alert-text">Pedido nuevo</span><button class="c-btn small" id="mute" title="Silenciar la alarma 2 minutos">Silenciar 2 min</button></div>
   <div class="c-tools">
+    {% if market and user.role.value == 'SUPERADMIN' %}<a class="c-btn small ghost" href="/admin/comandas?market=0" title="Volver a la comandera de todas las tiendas">Todas las tiendas</a>{% endif %}
     <span class="c-clock" id="clock" aria-label="Hora actual"></span>
     <span class="c-live" id="live" title="Conectado: los pedidos llegan solos">En vivo</span>
     {% if not market %}<span class="c-seg" role="group" aria-label="Vista"><button type="button" class="on" data-vista="mostrador" title="Columnas: nuevos, en cocina y listos">Mostrador</button><button type="button" data-vista="cocina" title="Comandas en fila, para la cocina">Cocina</button></span>{% endif %}

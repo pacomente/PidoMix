@@ -160,10 +160,18 @@ def _kitchen_stats(kds) -> dict:
 def comandas(request: Request, db: Session = Depends(get_db)):
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return u
+    if u.role == Role.SUPERADMIN and request.query_params.get('market') in ('0', '1'):
+        request.session['comandas_market'] = request.query_params['market'] == '1'  # Trappi superadmin: ver el armado del Market
     store = db.scalar(select(Store).options(joinedload(Store.hours)).where(Store.id == u.store_id)) if u.role != Role.SUPERADMIN and u.store_id else None
-    if verticals.is_market(store):
-        return templates.TemplateResponse(request, 'admin/comandas.html', {**_market_context(db, u), 'store': store, 'market': True})
-    return templates.TemplateResponse(request, 'admin/comandas.html', {**_board_context(db, u), 'store': store, 'market': False})
+    mk = _market_store(db, u, request)
+    if mk is not None:
+        store = store or db.scalar(select(Store).options(joinedload(Store.hours)).where(Store.id == mk.id))
+        return templates.TemplateResponse(request, 'admin/comandas.html', {**_market_context(db, u, request), 'store': store, 'market': True})
+    slug = verticals.market_slug()
+    market_info = None
+    if u.role == Role.SUPERADMIN and slug:  # el botón "Ver armado del Market" (o por qué no aparece)
+        market_info = {'slug': slug, 'found': bool(db.scalar(select(Store.id).where(Store.slug == slug)))}
+    return templates.TemplateResponse(request, 'admin/comandas.html', {**_board_context(db, u), 'store': store, 'market': False, 'market_info': market_info})
 
 
 @router.get('/board', response_class=HTMLResponse)
@@ -171,8 +179,8 @@ def comandas_board(request: Request, vista: str = '', db: Session = Depends(get_
     """Solo las tarjetas: la pantalla las vuelve a pedir cuando cambia algun pedido. vista=cocina: comandas en fila (KDS)."""
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return Response(status_code=401)
-    if _market_store(db, u):  # Trappi Market: tablero de armado (sin vista cocina)
-        response = templates.TemplateResponse(request, 'admin/_market_board.html', _market_context(db, u))
+    if _market_store(db, u, request):  # Trappi Market: tablero de armado (sin vista cocina)
+        response = templates.TemplateResponse(request, 'admin/_market_board.html', _market_context(db, u, request))
         response.headers['Cache-Control'] = 'no-store'
         return response
     page = 'admin/_comandas_kds.html' if vista == 'cocina' else 'admin/_comandas_board.html'
@@ -182,24 +190,39 @@ def comandas_board(request: Request, vista: str = '', db: Session = Depends(get_
 
 
 # ---- Trappi Market: tablero de armado y armado desde el celular ----
-def _market_store(db: Session, u):
-    if u.role == Role.SUPERADMIN or not u.store_id:
+def _market_store(db: Session, u, request: Request | None = None):
+    """El local del Market si esta pantalla es la suya: el usuario del local, o el superadmin que eligió "Ver armado del Market"."""
+    if u.role == Role.SUPERADMIN:
+        if request is None or not request.session.get('comandas_market'):
+            return None
+        slug = verticals.market_slug()
+        return db.scalar(select(Store).where(Store.slug == slug)) if slug else None
+    if not u.store_id:
         return None
     store = db.get(Store, u.store_id)
     return store if verticals.is_market(store) else None
 
 
-def _market_context(db: Session, u):
-    store = _market_store(db, u)
+def _as_store(u, store):
+    """El superadmin mira el tablero como si fuera el local (solo para filtrar los pedidos; sus permisos no cambian)."""
+    if u.role != Role.SUPERADMIN:
+        return u
+    from types import SimpleNamespace
+    return SimpleNamespace(id=u.id, role=Role.STORE_ADMIN, store_id=store.id, city_id=getattr(u, 'city_id', None))
+
+
+def _market_context(db: Session, u, request: Request | None = None):
+    store = _market_store(db, u, request)
     if store is not None:  # reemplazos que el cliente no contestó a tiempo: se sacan antes de dibujar
         open_orders = db.scalars(select(Order).where(Order.store_id == store.id, Order.status.in_(substitutes.OPEN))).all()
         if sum(substitutes.expire(db, o) for o in open_orders):
             db.commit()
-    ctx = _board_context(db, u)
+    ctx = _board_context(db, _as_store(u, store) if store is not None else u)
+    ctx['user'] = u
     nuevos, armando, listos = ctx['columns']
     ctx.update({'mk_new': nuevos['orders'], 'mk_picking': armando['orders'], 'mk_ready': listos['orders'], 'mk_on_way': listos['on_way'],
                 'pk': {o.id: _picking_info(o) for o in nuevos['orders'] + armando['orders']},
-                'mstats': picking.stats(db, u.store_id), 'target': picking.TARGET_MINUTES})
+                'mstats': picking.stats(db, store.id if store is not None else u.store_id), 'target': picking.TARGET_MINUTES})
     return ctx
 
 
@@ -211,8 +234,8 @@ def _picking_info(o: Order) -> dict:
     return p
 
 
-def _market_order(db: Session, u, order_id: int):
-    store = _market_store(db, u)
+def _market_order(db: Session, u, order_id: int, request: Request | None = None):
+    store = _market_store(db, u, request)
     order = db.scalar(select(Order).options(*ORDER_CARD).where(Order.id == order_id)) if store else None
     return order if order is not None and order.store_id == store.id and can_manage_store(u, order.store_id) else None
 
@@ -222,7 +245,7 @@ def market_start(order_id: int, request: Request, db: Session = Depends(get_db))
     """"Empezar a armar": acepta el pedido (si estaba nuevo) y lo pasa a "armando" de una."""
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return JSONResponse({'ok': False, 'error': 'Tu sesión expiró. Volvé a ingresar.'}, status_code=401)
-    order = _market_order(db, u, order_id)
+    order = _market_order(db, u, order_id, request)
     if order is None:
         return JSONResponse({'ok': False, 'error': 'No encontramos ese pedido.'}, status_code=404)
     ok = True
@@ -246,7 +269,7 @@ def market_start(order_id: int, request: Request, db: Session = Depends(get_db))
 def market_pick_page(order_id: int, request: Request, db: Session = Depends(get_db)):
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return u
-    order = _market_order(db, u, order_id)
+    order = _market_order(db, u, order_id, request)
     if order is None:
         return RedirectResponse('/admin/comandas', status_code=303)
     if substitutes.expire(db, order):
@@ -261,7 +284,7 @@ def market_pick_page(order_id: int, request: Request, db: Session = Depends(get_
 def market_pick_item(order_id: int, item_id: int, request: Request, action: str = Form(...), db: Session = Depends(get_db)):
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return JSONResponse({'ok': False, 'error': 'Tu sesión expiró. Volvé a ingresar.'}, status_code=401)
-    order = _market_order(db, u, order_id)
+    order = _market_order(db, u, order_id, request)
     if order is None or picking.mark(order, item_id, action) is None:
         return JSONResponse({'ok': False, 'error': 'Este pedido ya no se está armando.'}, status_code=409)
     db.commit()
@@ -280,7 +303,7 @@ def market_pick_state(order_id: int, request: Request, db: Session = Depends(get
     """Lo consulta el celular de quien arma: si el cliente contestó un reemplazo (o venció), se vuelve a dibujar."""
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return JSONResponse({'ok': False}, status_code=401)
-    order = _market_order(db, u, order_id)
+    order = _market_order(db, u, order_id, request)
     if order is None:
         return JSONResponse({'ok': False}, status_code=404)
     if substitutes.expire(db, order):
@@ -292,7 +315,7 @@ def market_pick_state(order_id: int, request: Request, db: Session = Depends(get
 def market_sub_options(order_id: int, item_id: int, request: Request, db: Session = Depends(get_db)):
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return JSONResponse({'ok': False}, status_code=401)
-    order = _market_order(db, u, order_id)
+    order = _market_order(db, u, order_id, request)
     item = next((it for it in order.items if it.id == item_id), None) if order else None
     if item is None:
         return JSONResponse({'ok': False, 'error': 'No encontramos ese producto.'}, status_code=404)
@@ -309,7 +332,7 @@ def market_sub_ask(order_id: int, item_id: int, request: Request, product_id: st
     """Ofrecerle un reemplazo al cliente (product_id) o sacarlo del pedido (product_id vacío)."""
     u = guard(request, db)
     if isinstance(u, RedirectResponse): return JSONResponse({'ok': False, 'error': 'Tu sesión expiró. Volvé a ingresar.'}, status_code=401)
-    order = _market_order(db, u, order_id)
+    order = _market_order(db, u, order_id, request)
     if order is None:
         return JSONResponse({'ok': False, 'error': 'No encontramos ese pedido.'}, status_code=404)
     try:
