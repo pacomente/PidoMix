@@ -246,3 +246,24 @@ def test_pago_online_nunca_cobra_de_mas_y_anota_lo_que_se_devuelve(env):
     assert r["order"]["total"] == before and r["order"]["refund_due"] == 200  # lo cobrado no cambia; se devuelven $200
     assert total(oid) == (before, 200)
     assert "hay que devolverle" in c.get("/admin/comandas/board").text
+
+
+
+def test_superadmin_ve_el_armado_del_market(env):
+    """El superadmin ve "Todas las tiendas" y un botón para el armado del Market; avisa si el slug no existe."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    assert c.post("/admin/login", data={"email": "admin@test.local", "password": "TestOnly-123!"}, follow_redirects=False).status_code == 303
+    market("no-existe")
+    assert "No hay ningún local con el slug «no-existe»" in c.get("/admin/comandas").text
+    market("burger-mix")
+    page = c.get("/admin/comandas").text
+    assert "Ver armado del Market" in page and "Market · Armado" not in page
+    oid = new_order(env)
+    page = c.get("/admin/comandas?market=1").text
+    assert "Market · Armado" in page and f"#{oid}" in page and "Todas las tiendas" in page
+    assert "Empezar a armar" in c.get("/admin/comandas/board").text  # se queda en el armado al refrescar
+    assert c.post(f"/admin/comandas/armar/{oid}/empezar").json()["ok"]
+    assert "Market · Armado" not in c.get("/admin/comandas?market=0").text
+    assert c.post(f"/admin/comandas/armar/{oid}/item/1", data={"action": "pick"}).status_code in (404, 409)  # fuera del modo Market
