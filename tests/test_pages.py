@@ -469,3 +469,23 @@ def test_fleet_badge(client):
         with SessionLocal() as db:
             db.query(Store).filter_by(slug="burger-mix").one().logistics = before; db.commit()
     assert "Envío Trappi" not in client.get("/tienda/burger-mix").text
+
+
+def test_seo_categoria_con_tilde_y_canonical_de_nosotros():
+    """Direcciones sin tildes para las nuevas; la vieja con tilde sigue andando y la sin tilde lleva a ella. Nosotros con canonical."""
+    from fastapi.testclient import TestClient
+    from app.db import SessionLocal
+    from app.main import app
+    from app.models import Category
+    from app.routers.admin import safe_slug
+    assert safe_slug("Milanesería") == "milaneseria" and safe_slug("Papas fritas") == "papas-fritas"
+    with SessionLocal() as db:
+        if not db.query(Category).filter_by(slug="milanesería").first():
+            db.add(Category(name="Milanesería", slug="milanesería", active=True)); db.commit()
+    c = TestClient(app)
+    r = c.get("/categoria/milaneseria", follow_redirects=False)
+    assert r.status_code == 301 and r.headers["location"] == "/categoria/milaneser%C3%ADa"
+    assert c.get("/categoria/milanesería").status_code == 200
+    assert "/categoria/milaneser%C3%ADa" in c.get("/sitemap.xml").text
+    for path in ("/nosotros/repartidores", "/nosotros/empresas"):
+        assert f'rel="canonical" href="' in c.get(path).text

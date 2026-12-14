@@ -1,5 +1,5 @@
 from decimal import Decimal
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.templating import Jinja2Templates
@@ -366,6 +366,11 @@ def store_reviews(slug: str, request: Request, page: int = 1, db: Session = Depe
 def category(slug: str, request: Request, q: str | None = None, min_price: str | None = None, max_price: str | None = None, featured: bool | None = None, db: Session = Depends(get_db)):
     min_price, max_price = opt_decimal(min_price), opt_decimal(max_price)
     cat = db.scalar(select(Category).where(Category.slug == slug, Category.active.is_(True)))
+    if cat is None:  # "milaneseria" o "milanesería": la misma categoría (las viejas se guardaron con tilde)
+        from .admin import safe_slug
+        alt = next((c for c in db.scalars(select(Category).where(Category.active.is_(True))) if safe_slug(c.slug) == safe_slug(slug)), None)
+        if alt is not None:
+            return RedirectResponse(f"/categoria/{quote(alt.slug)}", status_code=301)
     if not cat: return not_found(request, "Esa categoría no existe.")
     city = cities.for_request(request, db)
     stmt = select(Product).options(*PRODUCT_CARD).where(Product.category_id == cat.id, Product.status == ProductStatus.ACTIVO, plans.visible_product_clause(),
@@ -923,7 +928,7 @@ def sitemap(request: Request, db: Session = Depends(get_db)):
         urls += [(f"{base}/delivery/{c.slug}/{r.slug}", None, "0.8") for r, _ in _seo._rubros(db, c.id)]
     for slug, updated in db.execute(select(Store.slug, Store.updated_at).where(plans.visible_clause())).all():
         urls.append((f"{base}/tienda/{slug}", updated.strftime("%Y-%m-%d") if updated else None, "0.8"))
-    urls += [(f"{base}/categoria/{slug}", None, "0.5") for slug in db.scalars(select(Category.slug).where(Category.active)).all()]
+    urls += [(f"{base}/categoria/{quote(slug)}", None, "0.5") for slug in db.scalars(select(Category.slug).where(Category.active)).all()]  # con tilde: %C3%AD
     urls += [(f"{base}/{p}", None, "0.2") for p in ("terminos", "privacidad", "arrepentimiento")]
     body = "".join(f"<url><loc>{escape(u)}</loc>" + (f"<lastmod>{m}</lastmod>" if m else "") + f"<priority>{pr}</priority></url>" for u, m, pr in urls)
     return Response(f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>', media_type="application/xml")
