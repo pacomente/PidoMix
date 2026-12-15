@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, Stack } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -29,6 +29,14 @@ export default function CheckoutScreen() {
   const insets = useSafeAreaInsets();
   const { cart, location, setLocation, customer, setCustomer, clearCart, rememberOrder, account, addToCart, callIfMissing } = useApp();
   const [form, setForm] = useState({ ...customer, address: customer.address || location?.label || '', notes: '', coupon: '' });
+  // la dirección elegida arriba («Cambiar») completa el campo: no se pide dos veces. Si la escribió a mano, no se pisa.
+  const lastLabel = useRef(location?.label || '');
+  useEffect(() => {
+    const label = location?.label || '';
+    if (!label) return;
+    setForm(f => (!f.address.trim() || f.address === lastLabel.current ? { ...f, address: label } : f));
+    lastLabel.current = label;
+  }, [location?.label]);
   const config = useFetch(() => api.config(), []);
   const needsLogin = !account && !!config.data?.account?.required;
   const [filledFor, setFilledFor] = useState<number | null>(null);
@@ -238,7 +246,7 @@ export default function CheckoutScreen() {
                 <Field style={{ flex: 1, minWidth: 0 }} placeholder="Apellido" value={form.last_name} onChangeText={set('last_name')} autoComplete="family-name" />
               </View>
               <Field placeholder="Teléfono (WhatsApp)" value={form.phone} onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="tel" />
-              {method === 'delivery' && <Field placeholder="Calle, número, piso/depto" value={form.address} onChangeText={set('address')} autoComplete="street-address" />}
+              {method === 'delivery' && <Field placeholder="Calle y número (sumá piso/depto si hay)" value={form.address} onChangeText={set('address')} autoComplete="street-address" accessibilityLabel="Dirección de entrega" />}
               {method === 'delivery' && <Field placeholder="Referencia (opcional): portón negro, timbre 2…" value={form.reference} onChangeText={set('reference')} />}
             </View>
           )}
@@ -303,7 +311,11 @@ export default function CheckoutScreen() {
             <Text style={st.label}>¿LE SUMÁS ALGO?</Text>
             {quote.together.map(p => (
               <View key={p.id} style={st.moreRow}>
-                <Ill e={p.emoji} size={26} /><Text style={[st.moreText, { flex: 1 }]} numberOfLines={1}>{p.name} · <Text style={{ fontWeight: '900' }}>{money(p.price)}</Text></Text>
+                <Ill e={p.emoji} size={26} />
+                <View style={{ flex: 1 }}>
+                  <Text style={st.moreText} numberOfLines={1}>{p.name}</Text>
+                  <Text style={[st.moreText, { fontWeight: '900' }]}>{money(p.price)}</Text>
+                </View>
                 {p.customizable || p.weight
                   ? <Pressable onPress={() => router.push({ pathname: '/product/[id]', params: { id: String(p.id) } })} style={st.addSmall}><Text style={st.addSmallText}>Elegir</Text></Pressable>
                   : <Pressable onPress={() => addTogether(p)} style={st.addSmall} accessibilityLabel={`Agregar ${p.name}`}><Text style={st.addSmallText}>+ Sumar</Text></Pressable>}

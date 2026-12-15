@@ -167,7 +167,7 @@ export type StorePromo = { id: number; name: string; kind: 'nxm' | 'percent' | '
 
 export type Quote = {
   store: (Store & { mp_available?: boolean }) | null;
-  items: { product_id: number; name: string; quantity: number; unit_price: number; line_total: number; modifiers: number[]; modifiers_text: string | null; line_key: string; grams?: number | null }[];
+  items: { product_id: number; name: string; quantity: number; unit_price: number; line_total: number; modifiers: number[]; modifiers_text: string | null; line_key: string; grams?: number | null; emoji?: string }[];
   dropped: number;
   subtotal: number;
   shipping: number;
