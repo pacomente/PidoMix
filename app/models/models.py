@@ -162,6 +162,7 @@ class Store(TimestampMixin, Base):
     pos_counter_code: Mapped[Optional[str]] = mapped_column(String(16), unique=True)  # QR del mostrador para pagar con Puntos Trappi
     pos_screen_code: Mapped[Optional[str]] = mapped_column(String(16), unique=True)  # link del llamador (pantalla "pedido listo" para la tele)
     pos_features: Mapped[Optional[str]] = mapped_column(Text)  # JSON: funciones de la caja que Trappi le habilitó (mesas, llamador, promos...)
+    pos_format: Mapped[Optional[str]] = mapped_column(String(12))  # pantalla de la caja según el rubro: gastro (vacío) | super
     # ---- agente de WhatsApp del local (lo habilita el superadmin; el local conecta su numero con Meta) ----
     wa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     wa_phone_id: Mapped[Optional[str]] = mapped_column(String(40), unique=True)  # phone_number_id de Meta (con Bird: el numero en E.164, "+549...")

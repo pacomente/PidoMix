@@ -35,6 +35,7 @@ MOVEMENTS = {'retiro': 'Retiro', 'ingreso': 'Ingreso'}
 BILLS = (20000, 10000, 2000, 1000, 500, 200, 100, 50, 20, 10)  # billetes para el arqueo (y "monedas" aparte)
 MAX_NOTE = 120
 MAX_LINES = 80
+MAX_WEIGHT_GRAMS = 50000  # 50 kg en una línea
 MAX_AMOUNT = Decimal('50000000')
 CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # sin 0/O ni 1/I
 DEVICE_DAYS = 400
@@ -314,6 +315,7 @@ def _lines(db: Session, store: Store, raw_items) -> tuple[list[dict], Decimal]:
     for o, pid in db.execute(select(ModifierOption, ModifierGroup.product_id).join(ModifierGroup, ModifierGroup.id == ModifierOption.group_id)
                              .where(ModifierGroup.product_id.in_(ids or [0]))):
         options[o.id] = (pid, o)
+    from . import checkout, weight
     out, subtotal = [], ZERO
     for i in raw_items:
         try:
@@ -324,11 +326,21 @@ def _lines(db: Session, store: Store, raw_items) -> tuple[list[dict], Decimal]:
             raise PosError('Hay una cantidad que no es válida.')
         pid = i.get('product_id')
         mods = []
+        grams = None
         if pid:
             p = products.get(int(pid))
             if not p:
                 raise PosError('Hay un producto que no es de este local.')
             unit, name = money(p.price), p.name  # el precio lo pone el menú, no la caja
+            if p.sold_by_weight:
+                # por peso (balanza o a mano): el precio es por kg y la caja manda los gramos exactos
+                try:
+                    grams = int(round(float(i.get('grams'))))
+                except (TypeError, ValueError):
+                    grams = 0
+                if not 1 <= grams <= MAX_WEIGHT_GRAMS:
+                    raise PosError(f'Falta el peso de {p.name}.')
+                unit, name = weight.price_for(p.price, grams), f'{p.name} · {weight.label(grams)}'
             raw_mods = i.get('modifiers') or []
             if not isinstance(raw_mods, list) or len(raw_mods) > 30:
                 raise PosError('Las opciones de un producto no son válidas.')
@@ -350,6 +362,12 @@ def _lines(db: Session, store: Store, raw_items) -> tuple[list[dict], Decimal]:
         line = money(unit * qty)
         subtotal += line
         row = {'product_id': int(pid) if pid else None, 'name': name, 'quantity': qty, 'unit_price': float(unit), 'total': float(line)}
+        if grams:
+            row['grams'] = grams
+        if pid:
+            cost = checkout.unit_cost(products[int(pid)], grams)  # costo de ese momento: la ganancia real del Market
+            if cost is not None:
+                row['unit_cost'] = float(cost)
         if mods:
             row['modifiers'] = mods
             row['modifiers_text'] = ', '.join(m['name'] for m in mods)

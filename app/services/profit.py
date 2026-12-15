@@ -169,6 +169,9 @@ class Summary:
     caja_commission: Decimal = ZERO  # comisión de Trappi por cada venta (neto de anuladas)
     caja_fees: Decimal = ZERO        # abono mensual de la caja
     caja_points: Decimal = ZERO      # parte de los Puntos Trappi que pone Trappi en el mostrador
+    market_caja_sales: int = 0       # Trappi Market: ventas en su propia caja (mostrador)
+    market_caja_gmv: Decimal = ZERO
+    market_caja_goods: Decimal = ZERO  # lo que deja esa mercadería: cobrado − comisión de la caja − costo
     market_orders: int = 0           # Trappi Market (el local propio): pedidos entregados
     market_sales: Decimal = ZERO     # productos vendidos (sin envío, con descuentos)
     market_store_net: Decimal = ZERO  # lo que el sistema le anota al local (ventas − comisión − su parte de puntos y del cobro online)
@@ -180,7 +183,7 @@ class Summary:
     @property
     def net(self) -> Decimal:
         """Resultado de Trappi en el período: pedidos (con la mercadería del Market) + abonos + Trappi Caja − lo que costaron los cancelados."""
-        return self.total.profit + self.subscriptions + self.caja - self.cancelled_cost
+        return self.total.profit + self.subscriptions + self.caja + self.market_caja_goods - self.cancelled_cost
 
     @property
     def market_own(self) -> Decimal:
@@ -307,6 +310,47 @@ def _caja(db: Session, s: 'Summary', p: Period, city_id: int | None, store_id: i
         sales.append(PosSale.store_id == store_id)
     n, gmv = db.execute(select(func.count(PosSale.id), func.coalesce(func.sum(PosSale.total), 0)).where(*sales)).one()
     s.caja_sales, s.caja_gmv = n or 0, Decimal(gmv or 0).quantize(Decimal('0.01'))
+    _market_caja(db, s, sales)
+
+
+def _market_caja(db: Session, s: 'Summary', sales: list) -> None:
+    """Ventas del mostrador del Market: la mercadería es de Trappi. Lo que se cobró menos la comisión de la caja
+    (esa ya está en Trappi Caja) y menos lo que costó la mercadería."""
+    import json
+    from ..models import PosSale
+    from . import verticals
+    slug = verticals.market_slug()
+    if not slug:
+        return
+    rows = db.scalars(select(PosSale).join(Store, Store.id == PosSale.store_id).where(Store.slug == slug, *sales)).all()
+    if not rows:
+        return
+    from ..models import Product
+    ids = set()
+    lines = []
+    for sale in rows:
+        items = json.loads(sale.items or '[]')
+        lines.append((sale, items))
+        ids |= {int(it['product_id']) for it in items if it.get('product_id') and it.get('unit_cost') is None}
+    costs = {p.id: p.cost_price for p in db.scalars(select(Product).where(Product.id.in_(ids or [0]))).all()}
+    for sale, items in lines:
+        cogs = ZERO
+        for it in items:
+            unit = it.get('unit_cost')
+            if unit is None and it.get('product_id'):
+                c = costs.get(int(it['product_id']))  # ventas de antes de guardar el costo: el de hoy
+                if c is not None:
+                    unit = Decimal(c) * Decimal(it['grams']) / 1000 if it.get('grams') else c
+            if unit is None:
+                if it.get('product_id'):
+                    s.market_missing_cost += 1
+                continue
+            cogs += Decimal(str(unit)) * int(it.get('quantity') or 1)
+        goods = Decimal(sale.total) - Decimal(sale.commission or 0) - cogs.quantize(Decimal('0.01'))
+        s.market_caja_sales += 1
+        s.market_caja_gmv += Decimal(sale.total)
+        s.market_caja_goods += goods
+        s.by_day.setdefault(to_local(sale.created_at).date(), Bucket()).caja += goods
 
 
 def change(now: Decimal | int | None, before: Decimal | int | None) -> Decimal | None:

@@ -27,7 +27,7 @@ from ..db import get_db
 from sqlalchemy.orm import selectinload
 
 from ..models import ModifierGroup, PosSale, Product, ProductStatus, Role, Store, StoreSection, User
-from ..services import pos, pos_phone, pos_points, pos_salon
+from ..services import pos, pos_phone, pos_points, pos_salon, weight
 from ..services.auth import verify_password
 from ..services.images import cdn
 from ..services.ratelimit import PersistentRateLimiter, client_ip
@@ -83,6 +83,7 @@ def me_json(db: Session, store: Store) -> dict:
             'free_discount_pct': float(pos.FREE_DISCOUNT_PCT), 'bills': list(pos.BILLS),
             'delivery': pos_phone.delivery_options(store),
             'features': pos_salon.features(store),  # lo que Trappi le habilitó: la caja oculta lo demás
+            'format': pos_salon.pos_format(store),  # gastro | super: la pantalla de venta según el rubro
             'points_pay': ({'enabled': True, 'counter_url': pos_points.counter_url(pos_points.counter_code(db, store))}
                            if pos_points.enabled(db, store) else {'enabled': False})}
 
@@ -139,6 +140,8 @@ def catalog(db: Session = Depends(get_db), authorization: str = Header('')):
     return {'sections': [{'id': s.id, 'name': s.name} for s in sections],
             'products': [{'id': p.id, 'name': p.name, 'price': float(p.price), 'barcode': p.barcode, 'section_id': p.section_id,
                           'image': cdn(p.image_url, 'thumb'), 'stock': p.stock,
+                          # por peso: price es el precio por kg y la caja manda los gramos
+                          **({'by_weight': True, 'step': weight.step(p)} if p.sold_by_weight else {}),
                           # las mismas opciones del menú online (gustos, tamaño, extras): las agotadas no se ofrecen
                           'groups': [{'id': g.id, 'name': g.name, 'required': g.required, 'min': g.min_select, 'max': g.max_select,
                                       'options': [{'id': o.id, 'name': o.name, 'price': float(o.price_extra)} for o in g.options if o.active]}
