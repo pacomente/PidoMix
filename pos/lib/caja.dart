@@ -185,7 +185,23 @@ class Caja extends ChangeNotifier {
   }
 
   /// Teclas 1 a 9: los más vendidos (o los primeros del menú si todavía no hay ventas).
-  List<Map<String, dynamic>> get quick => (favorites.isNotEmpty ? favorites : products).take(9).toList();
+  /// Teclas rápidas: 1 a 9 (en el kiosco también el 0, el décimo). El kiosco completa con el resto del catálogo.
+  List<Map<String, dynamic>> get quick {
+    if (!isKiosk) return (favorites.isNotEmpty ? favorites : products).take(9).toList();
+    final ids = {for (final f in favorites) f['id']};
+    return [...favorites, ...products.where((p) => !ids.contains(p['id']))].take(10).toList();
+  }
+
+  /// Kiosco: los 12 botones grandes (lo más vendido primero, después el resto del catálogo).
+  List<Map<String, dynamic>> get kioskGrid {
+    final ids = {for (final f in favorites) f['id']};
+    return [...favorites, ...products.where((p) => !ids.contains(p['id']))].take(12).toList();
+  }
+
+  bool get isKiosk => me['format'] == 'kiosco';
+
+  /// Cuántas unidades de ese producto hay en el ticket (para el número del botón).
+  int inCart(int productId) => cart.where((l) => l.productId == productId).fold<int>(0, (a, l) => a + l.quantity);
 
   List<Map<String, dynamic>> groupsOf(Map<String, dynamic> p) => ((p['groups'] as List?) ?? []).cast<Map>().map((g) => g.cast<String, dynamic>()).toList();
 

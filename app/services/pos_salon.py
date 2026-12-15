@@ -38,6 +38,7 @@ FEATURES = {
 FORMATS = {
     'gastro': 'Gastronomía (restaurantes, rotiserías, bares): productos con foto, mesas, cocina y llamador',
     'super': 'Supermercado (supermercados, almacenes, despensas): escanear, multiplicar, vender por peso y avisos de stock',
+    'kiosco': 'Kiosco (kioscos, maxikioscos, dietéticas): los 12 más vendidos en botones grandes y cobro en dos toques',
 }
 
 
