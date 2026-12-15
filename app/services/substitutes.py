@@ -142,6 +142,32 @@ def _remove(db: Session, order: Order, item: OrderItem, by: str, user=None) -> N
     item.missing, item.picked, item.sub_status = True, False, 'removed'
     _money_change(db, order, -_line(item.unit_price, item.quantity), f'sin {item.product_name} ({by})')
     audit.log(db, 'faltante_sacado', 'order', order.id, user=user, new={'item': item.id, 'producto': item.product_name, 'por': by})
+    _cancel_if_empty(db, order, user)
+
+
+def all_removed(order: Order) -> bool:
+    return bool(order.items) and all(it.sub_status == 'removed' for it in order.items)
+
+
+def _cancel_if_empty(db: Session, order: Order, user=None) -> bool:
+    """No quedó ningún producto: el pedido se cancela solo (no sale el repartidor ni se cobra nada).
+    Si pagó online, todo lo que pagó queda anotado para devolverle (lo devuelve Trappi a mano desde Mercado Pago)."""
+    if not all_removed(order) or order.status not in OPEN:
+        return False
+    from .orders import set_status
+    if not set_status(order, OrderStatus.CANCELADO, user):
+        return False
+    if online_paid(order):
+        order.refund_due = order.total
+    audit.log(db, 'pedido_cancelado_sin_productos', 'order', order.id, user=user,
+              new={'motivo': 'no había ninguno de los productos', 'a_devolver': str(order.refund_due or 0)})
+    try:
+        from . import push
+        push.notify_order(db, order, 'Cancelamos tu pedido', 'No había ninguno de los productos que pediste. No se te cobra nada.'
+                          + (' Te devolvemos lo que pagaste.' if order.refund_due else ''), kind='status')
+    except Exception:  # los avisos nunca frenan el pedido
+        pass
+    return True
 
 
 def _notify_customer(db: Session, order: Order, item: OrderItem) -> None:

@@ -348,3 +348,27 @@ def test_lo_mas_pedido_sale_de_las_ventas(env):
     assert top is not None  # viene de la prueba del precio de costo
     popular = env.get("/api/v1/home").json()["popular"]
     assert popular and popular[0]["name"] == top[0]
+
+
+def test_si_no_queda_ningun_producto_se_cancela_solo(env):
+    """Se sacaron todos los productos (o vencieron los reemplazos): el pedido se cancela solo y no queda «Entregado» por $0."""
+    from datetime import datetime
+    from app.db import SessionLocal
+    from app.models import Order
+    market("burger-mix")
+    c, oid, token, cola = gaseosa_order(env)
+    hielo = next(i for i in items(oid)[1] if i[1] == "Hielo 2 kg")[0]
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{cola}/reemplazo", data={"product_id": ""}).json()["ok"]
+    assert items(oid)[0] == "PREPARANDO"  # todavía queda el hielo
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{hielo}/reemplazo", data={"product_id": ""}).json()["ok"]
+    assert items(oid)[0] == "CANCELADO"
+    o = env.get(f"/api/v1/orders/{oid}?t={token}").json()
+    assert o["status"] == "CANCELADO" and all(i["removed"] for i in o["items"]) and not o["refund_due"]
+    assert "ya no se está armando" in c.get(f"/admin/comandas/armar/{oid}").text
+    # pagado online: se anota todo lo que pagó para devolverle
+    c, oid, token, cola = gaseosa_order(env, online=True)
+    paid = total(oid)[0]
+    hielo = next(i for i in items(oid)[1] if i[1] == "Hielo 2 kg")[0]
+    c.post(f"/admin/comandas/armar/{oid}/item/{cola}/reemplazo", data={"product_id": ""})
+    c.post(f"/admin/comandas/armar/{oid}/item/{hielo}/reemplazo", data={"product_id": ""})
+    assert items(oid)[0] == "CANCELADO" and total(oid) == (paid, paid)
