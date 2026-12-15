@@ -26,10 +26,11 @@ ZERO = Decimal('0.00')
 BREAK_EVEN = Decimal('1.00')  # menos de $1 de diferencia: "sin ganancia"
 
 
-def order_profit(order: Order) -> dict:
-    """Ganancia de Trappi en un pedido, con el detalle y las causas si dio pérdida o casi nada."""
+def order_profit(order: Order, goods: Decimal | None = None) -> dict:
+    """Ganancia de Trappi en un pedido, con el detalle y las causas si dio pérdida o casi nada.
+    `goods`: en los pedidos del Market (la mercadería es de Trappi), lo que deja la mercadería: lo que se le anota al local menos el costo."""
     b = plans.breakdown(order)
-    profit = b['trappi_income']
+    profit = b['trappi_income'] + (goods or ZERO)
     total = b['total']
     collected = b['fee_customer'] + b['fee_merchant'] if b['fleet'] else ZERO
     courier = (b['expected_courier_pay'] or ZERO) if b['fleet'] else ZERO
@@ -41,14 +42,17 @@ def order_profit(order: Order) -> dict:
             causes.append(f'Al cadete se le paga {fmt(courier - collected)} más de lo que se cobró de envío')
         if b['operating_cost'] > 0 and profit < BREAK_EVEN:
             causes.append(f'Costo operativo: {fmt(b["operating_cost"])}')
-    if b['commission'] <= 0:
+    if goods is not None:
+        if goods <= 0:
+            causes.append(f'La mercadería dejó {fmt(goods)}: revisá el precio de costo')
+    elif b['commission'] <= 0:
         causes.append('Sin comisión en este pedido')
     status = 'loss' if profit <= -BREAK_EVEN else ('even' if profit < BREAK_EVEN else 'gain')
     return {
         'breakdown': b, 'profit': profit, 'status': status, 'causes': causes if status != 'gain' else [],
         'margin_pct': (profit / total * 100).quantize(Decimal('0.1')) if total > 0 else None,
         'commission': b['commission'], 'shipping_collected': collected, 'courier_pay': courier, 'operating_cost': b['operating_cost'] if b['fleet'] else ZERO,
-        'logistics_margin': b['logistics_margin'], 'fleet': b['fleet'], 'order': order,
+        'logistics_margin': b['logistics_margin'], 'fleet': b['fleet'], 'order': order, 'goods': goods,
     }
 
 
@@ -116,7 +120,7 @@ class Bucket:
     table_orders: int = 0          # pedidos desde la mesa (QR)
     table_commission: Decimal = ZERO
     caja: Decimal = ZERO           # Trappi Caja: comisiones + abono − puntos que pone Trappi (por día, para el gráfico)
-    own: Decimal = ZERO            # Trappi Market: lo que le queda al local propio menos el costo de la mercadería (por día)
+    goods: Decimal = ZERO          # Trappi Market: lo que deja la mercadería (ya sumado en profit)
 
     def add(self, p: dict) -> None:
         b = p['breakdown']
@@ -131,6 +135,7 @@ class Bucket:
         self.profit += p['profit']
         self.points_trappi += b['points_trappi']
         self.voucher += b['voucher']
+        self.goods += p.get('goods') or ZERO
         if getattr(p.get('order'), 'table_name', None):
             self.table_orders += 1
             self.table_commission += p['commission']
@@ -174,12 +179,12 @@ class Summary:
 
     @property
     def net(self) -> Decimal:
-        """Resultado de Trappi en el período: pedidos + abonos + Trappi Caja − lo que costaron los cancelados."""
-        return self.total.profit + self.subscriptions + self.caja + self.market_own - self.cancelled_cost
+        """Resultado de Trappi en el período: pedidos (con la mercadería del Market) + abonos + Trappi Caja − lo que costaron los cancelados."""
+        return self.total.profit + self.subscriptions + self.caja - self.cancelled_cost
 
     @property
     def market_own(self) -> Decimal:
-        """Lo que deja la mercadería del Market (aparte de la comisión, que ya está en los pedidos): es de Trappi."""
+        """Lo que deja la mercadería del Market (aparte de la comisión): es de Trappi. Ya está sumado en la ganancia de los pedidos."""
         return self.market_store_net - self.market_cogs
 
     @property
@@ -219,7 +224,11 @@ def summarize(db: Session, p: Period, city_id: int | None = None, store_id: int 
     rows = db.scalars(select(Order).options(joinedload(Order.store), selectinload(Order.items).joinedload(OrderItem.product)).where(
         Order.status == OrderStatus.ENTREGADO, Order.created_at >= p.start, Order.created_at < p.end, *scope).order_by(Order.created_at)).all()
     for o in rows:
-        pr = order_profit(o)
+        market = bool(market_slug and o.store.slug == market_slug)
+        goods = _market_order(s, o) if market else None
+        pr = order_profit(o, goods)
+        if market:
+            s.market_commission += pr['commission']
         s.total.add(pr)
         s.by_day.setdefault(to_local(o.created_at).date(), Bucket()).add(pr)
         s.by_store.setdefault(o.store_id, Bucket()).add(pr)
@@ -228,8 +237,6 @@ def summarize(db: Session, p: Period, city_id: int | None = None, store_id: int 
         s.by_city.setdefault(cid, Bucket()).add(pr)
         if keep_lines:
             s.lines.append((o, pr))
-        if market_slug and o.store.slug == market_slug:
-            _market_order(s, o, pr)
     if s.by_city:
         s.city_names = {c.id: c.name for c in db.scalars(select(City).where(City.id.in_([c for c in s.by_city if c]))).all()}
     s.cancelled = db.scalar(select(func.count(Order.id)).where(Order.status == OrderStatus.CANCELADO, Order.created_at >= p.start,
@@ -248,13 +255,12 @@ def summarize(db: Session, p: Period, city_id: int | None = None, store_id: int 
     return s
 
 
-def _market_order(s: 'Summary', o: Order, pr: dict) -> None:
-    """Pedido del Market: la mercadería es de Trappi. Lo que el sistema le anota al local, menos lo que costó la mercadería."""
-    b = pr['breakdown']
+def _market_order(s: 'Summary', o: Order) -> Decimal:
+    """Pedido del Market: la mercadería es de Trappi. Devuelve lo que deja: lo que el sistema le anota al local, menos lo que costó."""
+    b = plans.breakdown(o)
     s.market_orders += 1
     s.market_sales += b['products']
     s.market_store_net += b['store_net']
-    s.market_commission += pr['commission']
     cogs = ZERO
     for it in o.items:
         if it.sub_status == 'removed':
@@ -266,7 +272,7 @@ def _market_order(s: 'Summary', o: Order, pr: dict) -> None:
         cogs += Decimal(unit) * it.quantity
     cogs = cogs.quantize(Decimal('0.01'))
     s.market_cogs += cogs
-    s.by_day.setdefault(to_local(o.created_at).date(), Bucket()).own += b['store_net'] - cogs
+    return b['store_net'] - cogs
 
 
 CAJA_KINDS = ('pos_commission', 'pos_fee', 'pos_points')
@@ -322,7 +328,7 @@ def break_even(db: Session, fixed_monthly: Decimal, now: datetime | None = None,
     last = summarize(db, period('30d', now), city_id)
     month = summarize(db, period('mes', now), city_id)
     per_order = (last.total.profit / last.total.orders).quantize(Decimal('0.01')) if last.total.orders else None
-    other = last.net - last.total.profit  # caja + abonos − cancelados de los últimos 30 días
+    other = last.net - last.total.profit  # caja + abonos − cancelados de los últimos 30 días (la mercadería del Market va en cada pedido)
     rest = max(ZERO, fixed_monthly - other)
     if rest == 0:
         needed = 0  # la caja y los abonos ya cubren el costo fijo

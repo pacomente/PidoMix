@@ -301,7 +301,12 @@ def test_precio_de_costo_y_ganancia_real_del_market(env):
     assert s.market_missing_cost - before.market_missing_cost == 1  # el hielo sin costo
     assert s.market_store_net - before.market_store_net == b["store_net"]
     assert s.market_own == s.market_store_net - s.market_cogs
-    assert s.net == s.total.profit + s.subscriptions + s.caja + s.market_own - s.cancelled_cost
+    assert s.net == s.total.profit + s.subscriptions + s.caja - s.cancelled_cost  # la mercadería va dentro de la ganancia de cada pedido
+    assert s.total.goods - before.total.goods == s.market_own - before.market_own
+    with SessionLocal() as db:
+        line = next(pr for x, pr in profit.summarize(db, profit.period("hoy"), keep_lines=True).lines if x.id == oid)
+    assert line["goods"] == b["store_net"] - Decimal("4000.00") and line["profit"] == b["trappi_income"] + line["goods"]
+    assert line["status"] == "gain"  # sin comisión igual gana: la mercadería es de Trappi
     page = admin_page()
     assert "Trappi Market" in page and "Costo de la mercadería" in page and "sin precio de costo" in page
 

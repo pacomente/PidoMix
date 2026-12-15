@@ -406,7 +406,7 @@ def finance_dashboard(request: Request, periodo: str = '30d', db: Session = Depe
     now, before = profit.summarize(db, p, cid), profit.summarize(db, p.previous(), cid)
     days = sorted(now.by_day.items())
     gmv_chart = _bars([(profit.day_label(d), b.gmv) for d, b in days])
-    profit_chart = _bars([(profit.day_label(d), b.profit + b.caja + b.own) for d, b in days])  # pedidos + Trappi Caja + mercadería del Market
+    profit_chart = _bars([(profit.day_label(d), b.profit + b.caja) for d, b in days])  # pedidos (con la mercadería del Market) + Trappi Caja
     stores = sorted(now.by_store.items(), key=lambda kv: -kv[1].profit)
     _, _, _, _, totals = _balances(db, u)
     fixed = Decimal(str(platform_settings.get_all(db).get('fixed_monthly_cost') or 0))
@@ -505,10 +505,10 @@ def finance_profit_csv(request: Request, periodo: str = '30d', solo: str = '', c
     p, _, lines = _profit_rows(db, u, periodo, solo, form_int(comercio))
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=';')
-    w.writerow(['pedido', 'fecha', 'comercio', 'entrega', 'total_cliente', 'comision', 'envio_cobrado', 'pago_cadete', 'costo_operativo', 'ganancia_trappi', 'margen_%', 'resultado', 'causas'])
+    w.writerow(['pedido', 'fecha', 'comercio', 'entrega', 'total_cliente', 'comision', 'envio_cobrado', 'pago_cadete', 'costo_operativo', 'mercaderia_market', 'ganancia_trappi', 'margen_%', 'resultado', 'causas'])
     for o, pr in lines:
         w.writerow([o.id, to_local(o.created_at).strftime('%d/%m/%Y %H:%M'), o.store.name, 'flota Trappi' if pr['fleet'] else ('retiro' if o.delivery_method != 'delivery' else 'comercio'),
-                    pr['breakdown']['total'], pr['commission'], pr['shipping_collected'], pr['courier_pay'], pr['operating_cost'], pr['profit'],
+                    pr['breakdown']['total'], pr['commission'], pr['shipping_collected'], pr['courier_pay'], pr['operating_cost'], pr['goods'] if pr['goods'] is not None else '', pr['profit'],
                     pr['margin_pct'] if pr['margin_pct'] is not None else '', {'gain': 'ganancia', 'even': 'sin ganancia', 'loss': 'perdida'}[pr['status']],
                     ' | '.join(pr['causes'])])
     audit.log(db, 'finance.export', 'report', None, user=u, new=f'rentabilidad {p.key}', ip=client_ip(request))

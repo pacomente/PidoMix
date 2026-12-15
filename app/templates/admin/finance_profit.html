@@ -27,7 +27,7 @@
       <tr><td><a href="/admin/orders/{{ o.id }}">#{{ o.id }}</a><br><small class="muted">{{ to_local(o.created_at).strftime('%d/%m %H:%M') }}</small></td>
         <td><small>{{ o.store.name }}</small></td>
         <td><small>{{ 'Flota Trappi' if pr.fleet else ('Retiro' if o.delivery_method != 'delivery' else 'Del comercio') }}</small></td>
-        <td class="num {{ 'neg' if pr.profit < 0 else 'pos' }}"><b>{{ ars(pr.profit) }}</b></td>
+        <td class="num {{ 'neg' if pr.profit < 0 else 'pos' }}"><b>{{ ars(pr.profit) }}</b>{% if pr.goods is not none %}<br><small class="muted">mercadería {{ ars(pr.goods) }}</small>{% endif %}</td>
         <td class="num">{{ ('%g' % pr.margin_pct|float)|replace('.', ',') ~ ' %' if pr.margin_pct is not none else '—' }}</td>
         <td class="fin-cause">{% if pr.status == 'gain' %}<span class="pill pill-good">Ganancia</span>{% elif pr.status == 'even' %}<span class="pill pill-warn">Sin ganancia</span>{% else %}<span class="pill pill-bad">Pérdida</span>{% endif %}
           {% for c in pr.causes %}<br><small class="muted">{{ c }}</small>{% endfor %}</td>
