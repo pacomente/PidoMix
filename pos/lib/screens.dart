@@ -688,7 +688,7 @@ class _SellScreenState extends State<SellScreen> {
   void initState() {
     super.initState();
     caja.addListener(_syncName);
-    if (caja.favorites.isNotEmpty) section = -1;
+    if (caja.favorites.isNotEmpty || caja.isKiosk) section = -1;
   }
 
   /// El nombre del cliente vive en la caja (se borra al cobrar o al retomar un ticket en espera).
@@ -787,8 +787,8 @@ class _SellScreenState extends State<SellScreen> {
       }
       return;
     }
-    if (b.length == 1 && RegExp(r'^[1-9]$').hasMatch(b)) {
-      final i = int.parse(b) - 1;
+    if (b.length == 1 && RegExp(caja.isKiosk ? r'^[0-9]$' : r'^[1-9]$').hasMatch(b)) {
+      final i = b == '0' ? 9 : int.parse(b) - 1;
       if (i < caja.quick.length) pick(caja.quick[i]);
       return;
     }
@@ -865,7 +865,8 @@ class _SellScreenState extends State<SellScreen> {
       return KeyEventResult.ignored;
     }
     if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter) {
-      if (e is KeyDownEvent) _flushBuffer();
+      // kiosco: Enter solo (sin nada escrito) cobra en efectivo justo
+      if (e is KeyDownEvent) caja.isKiosk && _buffer.isEmpty && caja.cart.isNotEmpty ? quickCharge('efectivo') : _flushBuffer();
       return KeyEventResult.handled;
     }
     if (_buffer.isEmpty) {
@@ -1022,6 +1023,21 @@ class _SellScreenState extends State<SellScreen> {
     if (!mounted) return;
     await _afterSale(kitchen: !atTable);
     if (atTable && mounted) setState(() => salon = true);
+  }
+
+  /// Kiosco: cobro en dos toques (sin la ventana de cobro): efectivo justo o Mercado Pago.
+  Future<void> quickCharge(String method) async {
+    if (caja.cart.isEmpty) {
+      toast(context, 'Tocá algún producto primero.');
+      return;
+    }
+    if (caja.discountNeedsOwner && caja.discountApproval == null) {
+      toast(context, 'El descuento es de más del ${caja.freeDiscountPct.toStringAsFixed(0)} %: lo tiene que autorizar el dueño (F7).', error: true);
+      return;
+    }
+    await caja.charge(method, null);
+    if (!mounted) return;
+    await _afterSale(kitchen: false);
   }
 
   Future<void> _afterSale({bool kitchen = true}) async {
@@ -1321,7 +1337,12 @@ class _SellScreenState extends State<SellScreen> {
             Expanded(
               child: salon && caja.table == null
                   ? SalonView(caja: caja, onOpen: openTable, onBack: () => setState(() => salon = false))
-                  : caja.isSuper
+                  : caja.isKiosk
+                      ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Expanded(child: _kioskCatalog()),
+                          SizedBox(width: 380, child: _kioskTicket()),
+                        ])
+                      : caja.isSuper
                       ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                           Expanded(child: _superTicket()),
                           SizedBox(width: 400, child: _superPanel()),
@@ -1675,6 +1696,250 @@ class _SellScreenState extends State<SellScreen> {
       ]),
     );
   }
+
+  // ---------------------------------------------------------------- kiosco
+
+  /// Izquierda: buscador/escáner, pestañas y los 12 botones grandes (teclas 1 a 0).
+  Widget _kioskCatalog() {
+    final grid = section == -1 && search.text.trim().isEmpty;
+    final items = grid ? caja.kioskGrid : visible;
+    final keys = {for (var i = 0; i < caja.quick.length; i++) caja.quick[i]['id']: i == 9 ? '0' : '${i + 1}'};
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 10, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: search,
+              focusNode: searchFocus,
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (v) {
+                final hit = caja.scan(v);
+                if (_blocked()) {
+                  search.clear();
+                } else if (hit != null) {
+                  pick(hit.$1, grams: hit.$2);
+                  search.clear();
+                } else if (visible.length == 1) {
+                  pick(visible.first);
+                  search.clear();
+                }
+                setState(() {});
+                rootFocus.requestFocus();
+              },
+              decoration: const InputDecoration(
+                hintText: 'Escaneá o buscá…',
+                prefixIcon: Icon(Icons.search),
+                suffixIcon: Padding(padding: EdgeInsets.all(12), child: Kbd('F3')),
+                contentPadding: EdgeInsets.symmetric(vertical: 14),
+              ),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 44,
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            _chip('Más vendidos', section == -1, () => setState(() => section = -1)),
+            for (final sct in caja.sections) _chip(sct['name'].toString(), section == sct['id'], () => setState(() => section = sct['id'] as int)),
+            _chip('Todo', section == null, () => setState(() => section = null)),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: items.isEmpty
+              ? const Center(child: Text('No hay productos con esa búsqueda.', style: TextStyle(color: muted)))
+              : LayoutBuilder(builder: (context, box) {
+                  const gap = 12.0;
+                  // los más vendidos entran justos en tres filas (11 productos + monto libre); buscando, se desplaza
+                  final shown = grid ? items.take(11).toList() : items;
+                  final h = grid ? (box.maxHeight - gap * 2) / 3 : 150.0;
+                  return GridView.builder(
+                    physics: grid ? const NeverScrollableScrollPhysics() : null,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisExtent: h, crossAxisSpacing: gap, mainAxisSpacing: gap),
+                    itemCount: shown.length + 1,
+                    itemBuilder: (_, i) => i < shown.length ? _kioskTile(shown[i], keys[shown[i]['id']], i) : _kioskFree(),
+                  );
+                }),
+        ),
+      ]),
+    );
+  }
+
+  static const _kioskTints = [Color(0xFFFFE3C2), Color(0xFFD7F0FF), Color(0xFFFFD9C9), Color(0xFFEDE4FF), Color(0xFFE3F7E9), Color(0xFFFFE9B8), Color(0xFFFFF0F5), Color(0xFFE6F0FF)];
+
+  Widget _kioskTile(Map<String, dynamic> p, String? key, int i) {
+    final n = caja.inCart(p['id'] as int);
+    final noStock = p['stock'] != null && (p['stock'] as num) <= 0;
+    final emoji = productEmoji(p['name'].toString());
+    return Opacity(
+      opacity: noStock ? .5 : 1,
+      child: Material(
+        color: _kioskTints[i % _kioskTints.length],
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () async {
+            await pick(p);
+            rootFocus.requestFocus();
+          },
+          onSecondaryTapDown: caja.feature('stock') ? (d) => stockMenu(p, d.globalPosition) : null,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Stack(children: [
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(emoji.isEmpty ? '🛒' : emoji, style: const TextStyle(fontSize: 30)),
+                const Spacer(),
+                Text(p['name'].toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, height: 1.15)),
+                const SizedBox(height: 6),
+                Text(caja.byWeight(p) ? '${money(p['price'] as num)} kg' : money(p['price'] as num), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+              ]),
+              if (n > 0)
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  child: Tooltip(
+                    message: 'Sacar uno',
+                    child: InkWell(
+                      key: ValueKey('menos-${p['id']}'),
+                      customBorder: const CircleBorder(),
+                      onTap: () {
+                        final i = caja.cart.lastIndexWhere((l) => l.productId == p['id']);
+                        if (i < 0) return;
+                        caja.select(i);
+                        lessOrRemove(-1);
+                      },
+                      child: Container(
+                        constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        decoration: BoxDecoration(color: dark, borderRadius: BorderRadius.circular(16)),
+                        child: Text('$n', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
+                      ),
+                    ),
+                  ),
+                ),
+              if (key != null) Positioned(right: 0, bottom: 0, child: Kbd(key)),
+              if (noStock)
+                const Positioned(left: 44, top: 6, child: Text('Agotado', style: TextStyle(color: red, fontWeight: FontWeight.w800, fontSize: 12))),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _kioskFree() => Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: freeAmount,
+          child: Container(
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: line, width: 2)),
+            alignment: Alignment.center,
+            child: const Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.add, color: muted),
+              Text('Monto libre', style: TextStyle(color: muted, fontWeight: FontWeight.w800)),
+              Text('carga, recarga, varios', style: TextStyle(color: muted, fontSize: 12)),
+              SizedBox(height: 4),
+              Kbd('F6'),
+            ]),
+          ),
+        ),
+      );
+
+  /// Derecha: la venta actual, el total y los dos botones de cobro rápido.
+  Widget _kioskTicket() {
+    final last = caja.lastSale;
+    return Container(
+      decoration: const BoxDecoration(color: Colors.white, border: Border(left: BorderSide(color: line))),
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Text('VENTA ACTUAL', style: _th),
+          const Spacer(),
+          if (caja.held.isNotEmpty)
+            TextButton(onPressed: () => dialog((_) => HeldDialog(caja: caja)), child: Text('En espera (${caja.held.length})', style: const TextStyle(color: orange, fontWeight: FontWeight.w700))),
+          if (caja.cart.isNotEmpty) TextButton(onPressed: clearTicket, child: const Text('Borrar (Esc)')),
+        ]),
+        Expanded(
+          child: caja.cart.isEmpty
+              ? Center(
+                  child: last != null && last['claim'] != null
+                      ? Column(mainAxisSize: MainAxisSize.min, children: [
+                          const Text('Última venta: sumá tus puntos', style: TextStyle(color: muted)),
+                          const SizedBox(height: 10),
+                          QrImageView(data: (last['claim'] as Map)['url'].toString(), size: 150),
+                        ])
+                      : const Text('Tocá un producto o usá las teclas 1 a 0.\nEnter cobra en efectivo justo.', textAlign: TextAlign.center, style: TextStyle(color: muted)),
+                )
+              : ListView.builder(
+                  itemCount: caja.cart.length,
+                  itemBuilder: (_, i) {
+                    final l = caja.cart[i];
+                    return InkWell(
+                      onTap: () {
+                        caja.select(i);
+                        rootFocus.requestFocus();
+                      },
+                      child: Container(
+                        color: i == caja.selected ? violetSoft : null,
+                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                        decoration: null,
+                        child: Row(children: [
+                          SizedBox(width: 34, child: Text('${l.quantity}', style: const TextStyle(color: muted, fontWeight: FontWeight.w800, fontSize: 16))),
+                          Expanded(child: Text(l.grams != null ? '${l.name} · ${weightLabel(l.grams!)}' : l.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16))),
+                          Text(money(l.total), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        ]),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        for (final p in caja.appliedPromos) _sum('🎉 ${p.name}', '-${money(p.amount)}', color: green),
+        if (caja.discount > 0) _sum('Descuento', '-${money(caja.discount)}', color: green),
+        const Divider(color: line),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          const Text('Total', style: TextStyle(color: muted, fontSize: 16)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(money(caja.total), style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w900))),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: _kioskPay('Efectivo', 'justo · Enter', green, caja.cart.isEmpty ? null : () => quickCharge('efectivo'))),
+          const SizedBox(width: 10),
+          Expanded(child: _kioskPay('Mercado Pago', 'ya pagó con QR', const Color(0xFF009EE3), caja.cart.isEmpty ? null : () => quickCharge('mercadopago'))),
+        ]),
+        const SizedBox(height: 6),
+        TextButton(
+          onPressed: caja.cart.isEmpty ? null : charge,
+          child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Flexible(child: Text('Con cuánto paga, transferencia o mixto', overflow: TextOverflow.ellipsis)),
+            SizedBox(width: 6),
+            Kbd('F2'),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _kioskPay(String title, String sub, Color color, VoidCallback? onTap) => SizedBox(
+        height: 72,
+        child: FilledButton(
+          onPressed: onTap,
+          style: FilledButton.styleFrom(backgroundColor: color, padding: const EdgeInsets.symmetric(horizontal: 8), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            FittedBox(fit: BoxFit.scaleDown, child: Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900))),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(sub, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+          ]),
+        ),
+      );
 
   // ---------------------------------------------------------------- supermercado
 
@@ -2040,7 +2305,21 @@ class _SellScreenState extends State<SellScreen> {
 
   Widget _shortcuts() {
     // supermercado: una sola fila con lo que se usa en la caja de un súper (las demás teclas siguen andando)
-    final items = caja.isSuper
+    final items = caja.isKiosk
+        ? <(String, String, VoidCallback)>[
+            ('Enter', 'Efectivo justo', () => quickCharge('efectivo')),
+            ('F2', 'Cobrar', charge),
+            ('F3', 'Buscar', () => searchFocus.requestFocus()),
+            ('1…0', 'Más vendidos', () {}),
+            ('+ / -', 'Cantidad', () {
+              if (!_blocked()) caja.changeQty(1);
+            }),
+            ('F6', 'Monto libre', freeAmount),
+            ('F11', 'En espera', holdOrResume),
+            ('F9', 'Ventas', sales),
+            ('F10', 'Cerrar caja', closeShift),
+          ]
+        : caja.isSuper
         ? <(String, String, VoidCallback)>[
             ('F2', 'Cobrar', charge),
             ('*', 'Multiplicar', multiply),

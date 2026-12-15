@@ -340,5 +340,9 @@ def test_formato_supermercado_con_peso_y_ganancia_del_market(env):
         db.query(Setting).filter_by(key="market_store_slug").delete(); db.commit(); platform.invalidate()
     page = a.get("/admin/finanzas/tablero?periodo=hoy").text
     assert "Resultado de Trappi" in page
+    a.post(f"/admin/caja/funciones?store={sid}", data={"csrf_token": tok, "format": "kiosco"})
+    assert linked(client())["format"] == "kiosco"
+    a.post(f"/admin/caja/funciones?store={sid}", data={"csrf_token": tok, "format": "otro"})  # uno que no existe no cambia nada
+    assert linked(client())["format"] == "kiosco"
     a.post(f"/admin/caja/funciones?store={sid}", data={"csrf_token": tok, "format": "gastro"})
     assert linked(client())["format"] == "gastro"
