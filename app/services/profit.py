@@ -15,9 +15,9 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
-from ..models import City, LedgerEntry, Order, OrderStatus, Store, SubscriptionPayment
+from ..models import City, LedgerEntry, Order, OrderItem, OrderStatus, Store, SubscriptionPayment
 from . import plans
 from .formatting import money as fmt
 from .store_hours import LOCAL_TZ, local_now, to_local
@@ -116,6 +116,7 @@ class Bucket:
     table_orders: int = 0          # pedidos desde la mesa (QR)
     table_commission: Decimal = ZERO
     caja: Decimal = ZERO           # Trappi Caja: comisiones + abono − puntos que pone Trappi (por día, para el gráfico)
+    own: Decimal = ZERO            # Trappi Market: lo que le queda al local propio menos el costo de la mercadería (por día)
 
     def add(self, p: dict) -> None:
         b = p['breakdown']
@@ -163,12 +164,29 @@ class Summary:
     caja_commission: Decimal = ZERO  # comisión de Trappi por cada venta (neto de anuladas)
     caja_fees: Decimal = ZERO        # abono mensual de la caja
     caja_points: Decimal = ZERO      # parte de los Puntos Trappi que pone Trappi en el mostrador
+    market_orders: int = 0           # Trappi Market (el local propio): pedidos entregados
+    market_sales: Decimal = ZERO     # productos vendidos (sin envío, con descuentos)
+    market_store_net: Decimal = ZERO  # lo que el sistema le anota al local (ventas − comisión − su parte de puntos y del cobro online)
+    market_cogs: Decimal = ZERO      # costo de la mercadería vendida
+    market_missing_cost: int = 0     # líneas vendidas sin precio de costo cargado (la ganancia sale de más)
+    market_commission: Decimal = ZERO  # la comisión que el sistema le cobra al Market (Trappi a sí mismo)
     lines: list = field(default_factory=list)  # (order, profit) de cada pedido entregado
 
     @property
     def net(self) -> Decimal:
         """Resultado de Trappi en el período: pedidos + abonos + Trappi Caja − lo que costaron los cancelados."""
-        return self.total.profit + self.subscriptions + self.caja - self.cancelled_cost
+        return self.total.profit + self.subscriptions + self.caja + self.market_own - self.cancelled_cost
+
+    @property
+    def market_own(self) -> Decimal:
+        """Lo que deja la mercadería del Market (aparte de la comisión, que ya está en los pedidos): es de Trappi."""
+        return self.market_store_net - self.market_cogs
+
+    @property
+    def market_profit(self) -> Decimal:
+        """Ganancia total del Market: lo de la mercadería más la comisión que el sistema le cobra (Trappi se la cobra a sí mismo)."""
+        return self.market_own + self.market_commission
+
 
     @property
     def caja(self) -> Decimal:
@@ -196,7 +214,9 @@ def summarize(db: Session, p: Period, city_id: int | None = None, store_id: int 
     while day < p.end:  # todos los días, aunque no haya pedidos (para el gráfico)
         s.by_day[to_local(day).date()] = Bucket()
         day += timedelta(days=1)
-    rows = db.scalars(select(Order).options(joinedload(Order.store)).where(
+    from . import verticals
+    market_slug = verticals.market_slug()
+    rows = db.scalars(select(Order).options(joinedload(Order.store), selectinload(Order.items).joinedload(OrderItem.product)).where(
         Order.status == OrderStatus.ENTREGADO, Order.created_at >= p.start, Order.created_at < p.end, *scope).order_by(Order.created_at)).all()
     for o in rows:
         pr = order_profit(o)
@@ -208,6 +228,8 @@ def summarize(db: Session, p: Period, city_id: int | None = None, store_id: int 
         s.by_city.setdefault(cid, Bucket()).add(pr)
         if keep_lines:
             s.lines.append((o, pr))
+        if market_slug and o.store.slug == market_slug:
+            _market_order(s, o, pr)
     if s.by_city:
         s.city_names = {c.id: c.name for c in db.scalars(select(City).where(City.id.in_([c for c in s.by_city if c]))).all()}
     s.cancelled = db.scalar(select(func.count(Order.id)).where(Order.status == OrderStatus.CANCELADO, Order.created_at >= p.start,
@@ -224,6 +246,27 @@ def summarize(db: Session, p: Period, city_id: int | None = None, store_id: int 
     s.subscriptions = Decimal(db.scalar(subs) or 0).quantize(Decimal('0.01'))
     _caja(db, s, p, city_id, store_id)
     return s
+
+
+def _market_order(s: 'Summary', o: Order, pr: dict) -> None:
+    """Pedido del Market: la mercadería es de Trappi. Lo que el sistema le anota al local, menos lo que costó la mercadería."""
+    b = pr['breakdown']
+    s.market_orders += 1
+    s.market_sales += b['products']
+    s.market_store_net += b['store_net']
+    s.market_commission += pr['commission']
+    cogs = ZERO
+    for it in o.items:
+        if it.sub_status == 'removed':
+            continue  # no había: no se vendió
+        unit = it.unit_cost if it.unit_cost is not None else (it.product.cost_price if it.product is not None else None)
+        if unit is None:
+            s.market_missing_cost += 1
+            continue
+        cogs += Decimal(unit) * it.quantity
+    cogs = cogs.quantize(Decimal('0.01'))
+    s.market_cogs += cogs
+    s.by_day.setdefault(to_local(o.created_at).date(), Bucket()).own += b['store_net'] - cogs
 
 
 CAJA_KINDS = ('pos_commission', 'pos_fee', 'pos_points')

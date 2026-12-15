@@ -217,7 +217,7 @@ def place_order(db: Session, cart: dict, loc: dict | None, *, first_name: str, l
     for item in cart["items"]:
         p = item["product"]
         order.items.append(OrderItem(product_id=p.id, product_name=p.name, unit_price=item["unit_price"], quantity=item["quantity"], modifiers_text=item["modifiers_text"] or None,
-                                   weight_grams=item.get("grams"), price_per_kg=item.get("per_kg")))
+                                   weight_grams=item.get("grams"), price_per_kg=item.get("per_kg"), unit_cost=unit_cost(p, item.get("grams"))))
         message_items.append({"name": p.name, "unit_price": item["unit_price"], "quantity": item["quantity"], "modifiers_text": item["modifiers_text"]})
     from . import stock
     try:  # el stock cargado con numero baja con el pedido (y vuelve si se cancela)
@@ -238,3 +238,12 @@ def place_order(db: Session, cart: dict, loc: dict | None, *, first_name: str, l
         from . import loyalty
         loyalty.record_redeem(db, order)
     return order
+
+
+def unit_cost(product, grams=None):
+    """Precio de costo de una unidad (o del peso pedido, si se vende por kg). None si el producto no tiene costo cargado."""
+    from decimal import Decimal
+    cost = getattr(product, "cost_price", None)
+    if cost is None:
+        return None
+    return (Decimal(cost) * Decimal(grams) / 1000).quantize(Decimal("0.01")) if grams else Decimal(cost)

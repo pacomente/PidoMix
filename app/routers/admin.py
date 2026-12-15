@@ -182,6 +182,12 @@ def image_upload(file: UploadFile | None, folder: str, db: Session | None = None
     return url, pid
 
 
+def _cost(raw):
+    """Precio de costo del formulario: vacío = sin cargar; nunca negativo."""
+    value = form_float(raw)
+    return None if value is None else max(0, value)
+
+
 def safe_slug(value: str) -> str:
     """Para la dirección web: sin tildes ni eñes ("Milanesería" -> "milaneseria"), en minúscula y con guiones."""
     import unicodedata
@@ -834,7 +840,7 @@ def _sync_prep(db, product, text: str) -> None:
         o.active = False
 
 @router.post('/products')
-def product_create(request:Request,name:str=Form(...),price:str=Form(...),store_id:int=Form(...),category_id:str|None=Form(None),section_id:str|None=Form(None),description:str=Form(''),previous_price:str|None=Form(None),stock:str|None=Form(None),featured:bool=Form(False),display_order:str=Form('0'),file:UploadFile|None=File(None),keep_bg:str=Form(''),barcode:str=Form(''),sold_by_weight:bool=Form(False),weight_step:str=Form(''),weight_min:str=Form(''),content_amount:str=Form(''),content_unit:str=Form(''),prep_options:str=Form(''),db:Session=Depends(get_db)):
+def product_create(request:Request,name:str=Form(...),price:str=Form(...),store_id:int=Form(...),category_id:str|None=Form(None),section_id:str|None=Form(None),description:str=Form(''),previous_price:str|None=Form(None),stock:str|None=Form(None),featured:bool=Form(False),display_order:str=Form('0'),file:UploadFile|None=File(None),keep_bg:str=Form(''),barcode:str=Form(''),sold_by_weight:bool=Form(False),weight_step:str=Form(''),weight_min:str=Form(''),content_amount:str=Form(''),content_unit:str=Form(''),prep_options:str=Form(''),cost_price:str|None=Form(None),db:Session=Depends(get_db)):
     price = required_float(price, 'price'); category_id = form_int(category_id); section_id = form_int(section_id); previous_price = form_float(previous_price); stock = form_int(stock); display_order = form_int(display_order, 0)
     u=guard(request,db)
     if isinstance(u,RedirectResponse): return u
@@ -842,14 +848,14 @@ def product_create(request:Request,name:str=Form(...),price:str=Form(...),store_
     try:
         url=pid=None
         if file and file.filename: url,pid=image_upload(file,'pidomix/products',db,keep_bg=='1',request)
-        db.add(Product(name=name.strip(),price=max(0,price),store_id=store_id,category_id=category_id,section_id=section_id,description=description.strip(),previous_price=previous_price, image_url=url,image_public_id=pid,stock=stock,featured=featured,display_order=display_order,barcode=barcode.strip()[:40] or None,**_weight_fields(sold_by_weight,weight_step,weight_min),**_content_fields(content_amount,content_unit))); db.commit()
+        db.add(Product(name=name.strip(),price=max(0,price),store_id=store_id,category_id=category_id,section_id=section_id,description=description.strip(),previous_price=previous_price, image_url=url,image_public_id=pid,stock=stock,featured=featured,display_order=display_order,barcode=barcode.strip()[:40] or None,**_weight_fields(sold_by_weight,weight_step,weight_min),**_content_fields(content_amount,content_unit),cost_price=_cost(cost_price))); db.commit()
     except (ValueError, RuntimeError): db.rollback(); return RedirectResponse('/admin/products?error=image',303)
     except SQLAlchemyError: db.rollback(); return RedirectResponse('/admin/products?error=db',303)
     return RedirectResponse('/admin/products',303)
 
 
 @router.post('/products/{product_id}/edit')
-def product_edit(product_id:int,request:Request,name:str=Form(...),price:str=Form(...),store_id:int=Form(...),category_id:str|None=Form(None),section_id:str|None=Form(None),description:str=Form(''),previous_price:str|None=Form(None),stock:str|None=Form(None),featured:bool=Form(False),display_order:str=Form('0'),file:UploadFile|None=File(None),keep_bg:str=Form(''),barcode:str=Form(''),sold_by_weight:bool=Form(False),weight_step:str=Form(''),weight_min:str=Form(''),content_amount:str=Form(''),content_unit:str=Form(''),prep_options:str=Form(''),db:Session=Depends(get_db)):
+def product_edit(product_id:int,request:Request,name:str=Form(...),price:str=Form(...),store_id:int=Form(...),category_id:str|None=Form(None),section_id:str|None=Form(None),description:str=Form(''),previous_price:str|None=Form(None),stock:str|None=Form(None),featured:bool=Form(False),display_order:str=Form('0'),file:UploadFile|None=File(None),keep_bg:str=Form(''),barcode:str=Form(''),sold_by_weight:bool=Form(False),weight_step:str=Form(''),weight_min:str=Form(''),content_amount:str=Form(''),content_unit:str=Form(''),prep_options:str=Form(''),cost_price:str|None=Form(None),db:Session=Depends(get_db)):
     price = required_float(price, 'price'); category_id = form_int(category_id); section_id = form_int(section_id); previous_price = form_float(previous_price); stock = form_int(stock); display_order = form_int(display_order, 0)
     u=guard(request,db)
     if isinstance(u,RedirectResponse): return u
@@ -857,6 +863,7 @@ def product_edit(product_id:int,request:Request,name:str=Form(...),price:str=For
     if not p or p.deleted or not can_manage_store(u,p.store_id) or not can_manage_store(u,store_id): return RedirectResponse('/admin/products',303)
     try:
         p.name=name.strip(); p.price=max(0,price); p.store_id=store_id; p.category_id=category_id; p.section_id=section_id; p.description=description.strip(); p.previous_price=previous_price; p.stock=stock; p.featured=featured; p.display_order=display_order; p.barcode=barcode.strip()[:40] or None
+        if cost_price is not None: p.cost_price=_cost(cost_price)  # un formulario sin el campo no lo borra
         for k, v in {**_weight_fields(sold_by_weight,weight_step,weight_min), **_content_fields(content_amount,content_unit)}.items(): setattr(p, k, v)
         _sync_prep(db, p, prep_options)
         if file and file.filename:

@@ -132,6 +132,7 @@ def _accept(db: Session, order: Order, item: OrderItem) -> None:
     item.modifiers_text = None
     item.missing, item.picked, item.sub_status = False, False, 'accepted'  # ahora hay que meterlo en la bolsa
     p = db.get(Product, item.product_id)
+    item.unit_cost = Decimal(p.cost_price) if p is not None and p.cost_price is not None else None  # el costo del producto nuevo
     if p is not None and p.stock is not None:
         p.stock = max(0, p.stock - item.quantity)
     _money_change(db, order, new - old, f'reemplazo aceptado: {item.replaced_name} por {item.product_name}')

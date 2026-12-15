@@ -269,6 +269,7 @@ class Product(TimestampMixin, Base):
     deleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     display_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     barcode: Mapped[Optional[str]] = mapped_column(String(40), index=True)  # para el lector de la caja
+    cost_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2))  # lo que cuesta comprarlo (por kg si se vende por peso): ganancia real del Market
     # modelo 3D del plato (Cloudinary, archivo "raw"): .glb para Android y la web, .usdz para iPhone
     model_url: Mapped[Optional[str]] = mapped_column(String(1000))
     model_public_id: Mapped[Optional[str]] = mapped_column(String(255))
@@ -590,6 +591,7 @@ class OrderItem(Base):
     sub_status: Mapped[Optional[str]] = mapped_column(String(12))
     sub_asked_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     replaced_name: Mapped[Optional[str]] = mapped_column(String(180))  # aceptado: lo que habia pedido originalmente
+    unit_cost: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2))  # precio de costo de una unidad al pedir (para la ganancia del Market)
     order: Mapped[Order] = relationship(back_populates="items")
     product: Mapped[Optional["Product"]] = relationship(lazy="select")
 
