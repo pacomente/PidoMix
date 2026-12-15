@@ -334,3 +334,17 @@ def test_formulario_de_producto_guarda_el_costo(env):
         assert db.get(Product, p.id).cost_price == Decimal("2150.00")
     page = c.get("/admin/products").text
     assert "costo $2.150" in page and "ganás 35 %" in page  # (3.300 − 2.150) / 3.300
+
+
+def test_lo_mas_pedido_sale_de_las_ventas(env):
+    """«Lo más pedido» (inicio y Buscar): primero lo que más se vendió en pedidos entregados, después los destacados."""
+    from app.db import SessionLocal
+    from app.models import Order, OrderItem, OrderStatus
+    from sqlalchemy import func, select
+    with SessionLocal() as db:
+        top = db.execute(select(OrderItem.product_name, func.sum(OrderItem.quantity)).join(Order, Order.id == OrderItem.order_id)
+                         .where(Order.status == OrderStatus.ENTREGADO).group_by(OrderItem.product_id, OrderItem.product_name)
+                         .order_by(func.sum(OrderItem.quantity).desc())).first()
+    assert top is not None  # viene de la prueba del precio de costo
+    popular = env.get("/api/v1/home").json()["popular"]
+    assert popular and popular[0]["name"] == top[0]

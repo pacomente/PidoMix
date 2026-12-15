@@ -4,19 +4,19 @@ La app no usa la sesion del navegador: el carrito vive en el telefono y se manda
 cotizacion o pedido, igual que la ubicacion. Las reglas (horarios, zonas, cupones, estados)
 son las mismas de la web porque se reusan los mismos servicios.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, object_session, selectinload
 
 from ..config import settings
 from ..db import get_db
-from ..models import Banner, Category, ModifierGroup, Order, OrderStatus, Product, ProductStatus, Review, Setting, Store, StoreCategory, StoreStatus
+from ..models import Banner, Category, ModifierGroup, Order, OrderItem, OrderStatus, Product, ProductStatus, Review, Setting, Store, StoreCategory, StoreStatus
 from ..services.cart import price_lines
 from ..services.checkout import CheckoutError, resolve_discount, place_order, points_preview, resolve_coupon
 from ..services.formatting import visual
@@ -202,6 +202,23 @@ def require_app_enabled(request: Request, db: Session = Depends(get_db)) -> None
         raise AppDisabled(platform.app_status(cfg, 'clientes')['message'])
 
 
+def _best_sellers(db: Session, cid: int | None, limit: int = 12) -> list:
+    """Lo más pedido de verdad: los productos con más unidades en pedidos entregados de los últimos 30 días
+    (que sigan a la venta), y si faltan, se completa con los destacados."""
+    since = datetime.utcnow() - timedelta(days=30)
+    live = [Product.status == ProductStatus.ACTIVO, Product.deleted.is_(False), plans.visible_product_clause(), cities.product_clause(cid)]
+    ids = [pid for pid, _ in db.execute(
+        select(OrderItem.product_id, func.sum(OrderItem.quantity).label('n')).join(Order, Order.id == OrderItem.order_id)
+        .where(Order.status == OrderStatus.ENTREGADO, Order.created_at >= since, OrderItem.product_id.is_not(None))
+        .group_by(OrderItem.product_id).order_by(func.sum(OrderItem.quantity).desc()).limit(limit * 3)).all()]
+    found = {p.id: p for p in db.scalars(select(Product).options(*PRODUCT_OPTS).where(Product.id.in_(ids), *live)).all()} if ids else {}
+    out = [found[i] for i in ids if i in found][:limit]
+    if len(out) < limit:
+        out += db.scalars(select(Product).options(*PRODUCT_OPTS).where(*live, Product.id.not_in([p.id for p in out] or [0]))
+                          .order_by(Product.featured.desc(), Product.display_order).limit(limit - len(out))).all()
+    return out
+
+
 @router.get('/home')
 def home(lat: float | None = None, lng: float | None = None, city: str | None = None, db: Session = Depends(get_db)):
     loc = loc_from(lat, lng)
@@ -213,7 +230,7 @@ def home(lat: float | None = None, lng: float | None = None, city: str | None = 
     cats = db.scalars(select(Category).where(Category.active).order_by(Category.display_order, Category.name)).all()
     stores = db.scalars(select(Store).options(*STORE_OPTS).where(plans.visible_clause(), cities.store_clause(cid)).order_by(Store.featured.desc(), Store.name).limit(30)).all()
     promos = db.scalars(select(Product).options(*PRODUCT_OPTS).where(Product.status == ProductStatus.ACTIVO, plans.visible_product_clause(), cities.product_clause(cid), Product.previous_price.is_not(None), Product.previous_price > Product.price).order_by(Product.featured.desc(), Product.display_order).limit(10)).all()
-    popular = db.scalars(select(Product).options(*PRODUCT_OPTS).where(Product.status == ProductStatus.ACTIVO, plans.visible_product_clause(), cities.product_clause(cid)).order_by(Product.featured.desc(), Product.display_order).limit(12)).all()
+    popular = _best_sellers(db, cid)
     store_items = with_discounts(db, [store_json(s, loc) for s in stores])
     if loc:  # con ubicacion: primero los que llegan, y entre ellos los mas cercanos
         store_items.sort(key=lambda s: (not s['coverage']['delivers'], s['coverage']['distance_km'] is None, s['coverage']['distance_km'] or 0))
