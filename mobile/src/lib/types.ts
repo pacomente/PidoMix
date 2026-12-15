@@ -20,6 +20,10 @@ export type Coverage = {
 };
 
 export type Store = {
+  /** se sumó a Trappi en el último mes (muestra «Nuevo») */
+  is_new?: boolean;
+  /** rubro de Tiendas (ferretería, librería…): no se mezcla con la comida en el inicio */
+  tienda?: boolean;
   id: number;
   slug: string;
   name: string;

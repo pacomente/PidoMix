@@ -50,8 +50,9 @@ export function BigStoreCard({ store, tags = true }: { store: Store; tags?: bool
         <View style={{ flex: 1 }}>
           <Text style={st.name} numberOfLines={1}>{store.name}</Text>
           <Text style={st.meta} numberOfLines={1}>
-            {store.rating !== null ? <Text style={{ color: colors.ink, fontWeight: '800' }}><Text style={{ color: '#F59E0B' }}>★</Text> {store.rating.toFixed(1).replace('.', ',')}</Text> : 'Nuevo'}
-            {'  ·  '}{store.eta_min}–{store.eta_max} min{'  ·  '}{shipText(store)}
+            {store.rating !== null ? <><Text style={{ color: colors.ink, fontWeight: '800' }}><Text style={{ color: '#F59E0B' }}>★</Text> {store.rating.toFixed(1).replace('.', ',')}</Text>{'  ·  '}</>
+              : store.is_new ? <><Text style={{ color: colors.brand, fontWeight: '800' }}>Nuevo</Text>{'  ·  '}</> : null}
+            {store.eta_min}–{store.eta_max} min{'  ·  '}{shipText(store)}
           </Text>
         </View>
       </View>

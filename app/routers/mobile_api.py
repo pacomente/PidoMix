@@ -99,6 +99,9 @@ def store_json(s: Store, loc=None, full=False) -> dict:
         'id': s.id, 'slug': s.slug, 'name': s.name, 'category': cat or None, 'description': s.description,
         'logo_url': cdn(s.logo_url, 'logo'), 'cover_url': cdn(s.cover_url, 'card'), 'emoji': v['emoji'], 'hue': v['hue'],
         'featured': s.featured, 'is_open': open_now, 'open_text': None if open_now else open_text(s),
+        # «Nuevo» solo el primer mes en Trappi (sin calificaciones no alcanza: un local de hace meses no es nuevo)
+        'is_new': bool(s.created_at and s.created_at >= datetime.utcnow() - timedelta(days=30)),
+        'tienda': bool(verticals.tienda_key(s.store_category)),  # ferretería, librería…: va en la sección Tiendas
         # cerrado ahora pero se puede programar el pedido para cuando abra
         'can_schedule': open_now or bool(schedule.options(s)),
         'schedule_hint': None if open_now else schedule.hint(s),
