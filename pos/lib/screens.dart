@@ -1865,9 +1865,15 @@ class _SellScreenState extends State<SellScreen> {
             const Text('Total a cobrar', style: TextStyle(color: Color(0xFFC9C2DA))),
             FittedBox(fit: BoxFit.scaleDown, child: Text(money(caja.total), style: const TextStyle(color: Colors.white, fontSize: 46, fontWeight: FontWeight.w900, height: 1.1))),
             Row(children: [
-              Text('$items artículo${items == 1 ? '' : 's'} · ${caja.cart.length} línea${caja.cart.length == 1 ? '' : 's'}', style: const TextStyle(color: Color(0xFFC9C2DA))),
-              const Spacer(),
-              if (saved > 0) Text('Ahorró ${money(saved)}', style: const TextStyle(color: Color(0xFF6EE7B7), fontWeight: FontWeight.w700)),
+              Expanded(
+                child: Text('$items artículo${items == 1 ? '' : 's'} · ${caja.cart.length} línea${caja.cart.length == 1 ? '' : 's'}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFFC9C2DA))),
+              ),
+              if (saved > 0)
+                Flexible(
+                  child: Text('Ahorró ${money(saved)}',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: const TextStyle(color: Color(0xFF6EE7B7), fontWeight: FontWeight.w700)),
+                ),
             ]),
           ]),
         ),
