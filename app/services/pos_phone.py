@@ -101,8 +101,10 @@ def create(db: Session, store: Store, cashier: PosCashier, data: dict) -> Order:
         extra = l.get('modifiers_text') or ''
         if l.get('note'):
             extra = f'{extra} · Aclaración: {l["note"]}' if extra else f'Aclaración: {l["note"]}'
+        prod = db.get(Product, l['product_id']) if l.get('product_id') else None
         order.items.append(OrderItem(product_id=l['product_id'], product_name=l['name'], unit_price=Decimal(str(l['unit_price'])),
-                                     quantity=l['quantity'], modifiers_text=extra[:255] or None))
+                                     quantity=l['quantity'], modifiers_text=extra[:255] or None,
+                                     unit_cost=Decimal(prod.cost_price) if prod is not None and prod.cost_price is not None else None))
     db.add(order)
     record(order, OrderStatus.PENDIENTE)
     record(order, OrderStatus.CONFIRMADO)

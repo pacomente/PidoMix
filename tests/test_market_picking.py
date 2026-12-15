@@ -259,7 +259,7 @@ def test_superadmin_ve_el_armado_del_market(env):
     assert "No hay ningún local con el slug «no-existe»" in c.get("/admin/comandas").text
     market("burger-mix")
     page = c.get("/admin/comandas").text
-    assert "Ver armado del Market" in page and "Market · Armado" not in page
+    assert "Armado del Market" in page and "Market · Armado" not in page
     oid = new_order(env)
     page = c.get("/admin/comandas?market=1").text
     assert "Market · Armado" in page and f"#{oid}" in page and "Todas las tiendas" in page
@@ -267,3 +267,132 @@ def test_superadmin_ve_el_armado_del_market(env):
     assert c.post(f"/admin/comandas/armar/{oid}/empezar").json()["ok"]
     assert "Market · Armado" not in c.get("/admin/comandas?market=0").text
     assert c.post(f"/admin/comandas/armar/{oid}/item/1", data={"action": "pick"}).status_code in (404, 409)  # fuera del modo Market
+
+
+def test_precio_de_costo_y_ganancia_real_del_market(env):
+    """El costo se carga en el producto, queda guardado en el pedido y el tablero calcula lo que deja la mercadería."""
+    from decimal import Decimal
+    from app.db import SessionLocal
+    from app.models import Order, Product
+    from app.services import profit
+    market("burger-mix")
+    admin = login("market@test.local", "Market-1234")
+    cola, hielo = pid("Gaseosa cola 2,25 L"), pid("Hielo 2 kg")
+    with SessionLocal() as db:
+        db.get(Product, cola).cost_price = Decimal("2000"); db.commit()  # el hielo queda sin costo
+    r = env.post("/api/v1/orders", json={"items": [{"product_id": cola, "quantity": 2}, {"product_id": hielo, "quantity": 1}],
+                                         "delivery_method": "retiro", "first_name": "Lucía", "phone": "2914000000"}).json()
+    oid = r["id"]
+    with SessionLocal() as db:
+        o = db.get(Order, oid)
+        assert {it.product_name: it.unit_cost for it in o.items} == {"Gaseosa cola 2,25 L": Decimal("2000.00"), "Hielo 2 kg": None}
+        db.get(Product, cola).cost_price = Decimal("9999"); db.commit()  # cambia después: el pedido guarda el de ese momento
+    with SessionLocal() as db:
+        before = profit.summarize(db, profit.period("hoy"))
+    assert admin.post(f"/admin/comandas/armar/{oid}/empezar").json()["ok"]
+    for st in ("LISTO", "ENTREGADO"):
+        assert admin.post(f"/admin/orders/{oid}/status", data={"status": st, "back": "/admin/comandas"}, headers={"X-Requested-With": "fetch"}).json()["ok"]
+    with SessionLocal() as db:
+        s = profit.summarize(db, profit.period("hoy"))
+        o = db.get(Order, oid)
+        b = profit.order_profit(o)["breakdown"]
+    assert s.market_orders == before.market_orders + 1
+    assert s.market_cogs - before.market_cogs == Decimal("4000.00")  # 2 × $2.000, no los $9.999 nuevos
+    assert s.market_missing_cost - before.market_missing_cost == 1  # el hielo sin costo
+    assert s.market_store_net - before.market_store_net == b["store_net"]
+    assert s.market_own == s.market_store_net - s.market_cogs
+    assert s.net == s.total.profit + s.subscriptions + s.caja - s.cancelled_cost  # la mercadería va dentro de la ganancia de cada pedido
+    assert s.total.goods - before.total.goods == s.market_own - before.market_own
+    with SessionLocal() as db:
+        line = next(pr for x, pr in profit.summarize(db, profit.period("hoy"), keep_lines=True).lines if x.id == oid)
+    assert line["goods"] == b["store_net"] - Decimal("4000.00") and line["profit"] == b["trappi_income"] + line["goods"]
+    assert line["status"] == "gain"  # sin comisión igual gana: la mercadería es de Trappi
+    page = admin_page()
+    assert "Trappi Market" in page and "Costo de la mercadería" in page and "sin precio de costo" in page
+
+
+def admin_page():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    c = TestClient(app)
+    assert c.post("/admin/login", data={"email": "admin@test.local", "password": "TestOnly-123!"}, follow_redirects=False).status_code == 303
+    return c.get("/admin/finanzas/tablero?periodo=hoy").text
+
+
+def test_formulario_de_producto_guarda_el_costo(env):
+    from decimal import Decimal
+    from fastapi.testclient import TestClient
+    from app.db import SessionLocal
+    from app.main import app
+    from app.models import Product
+    c = TestClient(app)
+    assert c.post("/admin/login", data={"email": "admin@test.local", "password": "TestOnly-123!"}, follow_redirects=False).status_code == 303
+    with SessionLocal() as db:
+        p = db.get(Product, pid("Gaseosa lima 2,25 L"))
+        form = {"name": p.name, "price": "3300", "store_id": str(p.store_id), "section_id": str(p.section_id or ""), "cost_price": "2.150"}
+    assert c.post(f"/admin/products/{p.id}/edit", data=form, follow_redirects=False).status_code == 303
+    with SessionLocal() as db:
+        assert db.get(Product, p.id).cost_price == Decimal("2150.00")
+    form.pop("cost_price")
+    c.post(f"/admin/products/{p.id}/edit", data=form, follow_redirects=False)  # sin el campo: no lo borra
+    with SessionLocal() as db:
+        assert db.get(Product, p.id).cost_price == Decimal("2150.00")
+    page = c.get("/admin/products").text
+    assert "costo $2.150" in page and "ganás 35 %" in page  # (3.300 − 2.150) / 3.300
+
+
+def test_lo_mas_pedido_sale_de_las_ventas(env):
+    """«Lo más pedido» (inicio y Buscar): primero lo que más se vendió en pedidos entregados, después los destacados."""
+    from app.db import SessionLocal
+    from app.models import Order, OrderItem, OrderStatus
+    from sqlalchemy import func, select
+    with SessionLocal() as db:
+        top = db.execute(select(OrderItem.product_name, func.sum(OrderItem.quantity)).join(Order, Order.id == OrderItem.order_id)
+                         .where(Order.status == OrderStatus.ENTREGADO).group_by(OrderItem.product_id, OrderItem.product_name)
+                         .order_by(func.sum(OrderItem.quantity).desc())).first()
+    assert top is not None  # viene de la prueba del precio de costo
+    popular = env.get("/api/v1/home").json()["popular"]
+    assert popular and popular[0]["name"] == top[0]
+
+
+def test_si_no_queda_ningun_producto_se_cancela_solo(env):
+    """Se sacaron todos los productos (o vencieron los reemplazos): el pedido se cancela solo y no queda «Entregado» por $0."""
+    from datetime import datetime
+    from app.db import SessionLocal
+    from app.models import Order
+    market("burger-mix")
+    c, oid, token, cola = gaseosa_order(env)
+    hielo = next(i for i in items(oid)[1] if i[1] == "Hielo 2 kg")[0]
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{cola}/reemplazo", data={"product_id": ""}).json()["ok"]
+    assert items(oid)[0] == "PREPARANDO"  # todavía queda el hielo
+    assert c.post(f"/admin/comandas/armar/{oid}/item/{hielo}/reemplazo", data={"product_id": ""}).json()["ok"]
+    assert items(oid)[0] == "CANCELADO"
+    o = env.get(f"/api/v1/orders/{oid}?t={token}").json()
+    assert o["status"] == "CANCELADO" and all(i["removed"] for i in o["items"]) and not o["refund_due"]
+    assert "ya no se está armando" in c.get(f"/admin/comandas/armar/{oid}").text
+    # pagado online: se anota todo lo que pagó para devolverle
+    c, oid, token, cola = gaseosa_order(env, online=True)
+    paid = total(oid)[0]
+    hielo = next(i for i in items(oid)[1] if i[1] == "Hielo 2 kg")[0]
+    c.post(f"/admin/comandas/armar/{oid}/item/{cola}/reemplazo", data={"product_id": ""})
+    c.post(f"/admin/comandas/armar/{oid}/item/{hielo}/reemplazo", data={"product_id": ""})
+    assert items(oid)[0] == "CANCELADO" and total(oid) == (paid, paid)
+
+
+def test_lo_mas_pedido_de_la_web_no_repite_las_ofertas(env):
+    """Web: «Lo más pedido» sale de las ventas y no repite lo que ya está en «Ofertas de hoy»."""
+    import re
+    from decimal import Decimal
+    from app.db import SessionLocal
+    from app.models import Product
+    with SessionLocal() as db:
+        p = db.get(Product, pid("Gaseosa premium 2 L")); p.previous_price = Decimal("6000"); db.commit()  # queda en ofertas
+    html = env.get("/").text
+    assert "Ofertas de hoy" in html and "Lo más pedido" in html
+    ofertas = html[html.index("Ofertas de hoy"):]
+    ofertas = ofertas[:ofertas.index("</section>")]
+    mas = html[html.index("Lo más pedido"):]
+    mas = mas[:mas.index("</section>")]
+    assert "Gaseosa premium 2 L" in ofertas and "Gaseosa premium 2 L" not in mas
+    with SessionLocal() as db:
+        db.get(Product, pid("Gaseosa premium 2 L")).previous_price = None; db.commit()

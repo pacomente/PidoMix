@@ -17,7 +17,7 @@ import { useApp } from '@/state/app-state';
 
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
-const FILTERS = [{ key: 'all', label: 'Todos' }, { key: 'live', label: 'En curso' }, { key: 'fav', label: 'Favoritos ♥' }, { key: 'done', label: 'Entregados' }, { key: 'cancel', label: 'Cancelados' }] as const;
+const FILTERS = [{ key: 'all', label: 'Todos' }, { key: 'live', label: 'En curso' }, { key: 'fav', label: 'Favoritos', icon: 'heart' }, { key: 'done', label: 'Entregados' }, { key: 'cancel', label: 'Cancelados' }] as const;
 /** ilustración del local por su nombre (en la lista no viene el rubro) */
 const storeIll = (name: string): [string, string] => {
   const n = name.toLowerCase();
@@ -90,7 +90,9 @@ export default function OrdersScreen() {
         {!empty && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.pills}>
             {FILTERS.map(f => (
-              <Pressable key={f.key} onPress={() => setFilter(f.key)} style={[st.pill, filter === f.key && st.pillOn]}>
+              <Pressable key={f.key} onPress={() => setFilter(f.key)} style={[st.pill, filter === f.key && st.pillOn, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
+                accessibilityRole="radio" accessibilityState={{ checked: filter === f.key }}>
+                {'icon' in f && <Ionicons name={filter === f.key ? 'heart' : 'heart-outline'} size={16} color={filter === f.key ? '#fff' : colors.ink} />}
                 <Text style={[st.pillText, filter === f.key && { color: '#fff' }]}>{f.label}</Text>
               </Pressable>
             ))}
@@ -117,18 +119,24 @@ export default function OrdersScreen() {
             <Text style={st.month}>{g.title}</Text>
             {g.orders.map(o => {
               const canRepeat = o.final && o.items.some(i => i.available);
-              const thumbs = o.items.filter(i => i.image_url).slice(0, 6);
+              const kept = o.items.filter(i => !i.removed);  // lo que no había no se muestra como pedido
+              const gone = o.items.filter(i => i.removed);
+              const thumbs = kept.filter(i => i.image_url).slice(0, 6);
               return (
                 <View key={o.id} style={st.card}>
                   <Pressable style={st.top} onPress={() => router.push({ pathname: '/order/[id]', params: { id: String(o.id) } })} accessibilityLabel={`Pedido ${o.id} de ${o.store.name}`}>
-                    <View style={[st.logo, { backgroundColor: storeIll(o.store.name)[1] }]}><Ill e={storeIll(o.store.name)[0]} size={32} /></View>
+                    <View style={[st.logo, { backgroundColor: storeIll(o.store.name)[1] }]}>
+                      {o.store.logo_url ? <Image source={{ uri: o.store.logo_url }} style={StyleSheet.absoluteFill} contentFit="cover" accessibilityIgnoresInvertColors />
+                        : <Ill e={storeIll(o.store.name)[0]} size={32} />}
+                    </View>
                     <View style={{ flex: 1, gap: 2 }}>
                       <View style={st.rowBetween}>
                         <Text style={st.store} numberOfLines={2}>{o.store.name}</Text>
                         <View style={[st.status, { backgroundColor: o.status === 'CANCELADO' ? colors.badSoft : colors.goodSoft }]}><Text style={[st.statusText, { color: statusColor(o) }]}>{o.status_label}</Text></View>
                       </View>
                       <Text style={st.when}>{dayLabel(o.created_at)} · <Text style={{ fontWeight: '800', color: colors.ink }}>{money(o.total)}</Text></Text>
-                      <Text style={st.items} numberOfLines={1}>{o.items.map(i => `${i.quantity}× ${i.name}`).join(', ')}</Text>
+                      {kept.length > 0 && <Text style={st.items} numberOfLines={1}>{kept.map(i => `${i.quantity}× ${i.name}`).join(', ')}</Text>}
+                      {gone.length > 0 && <Text style={st.gone} numberOfLines={1}>No había: <Text style={{ textDecorationLine: 'line-through' }}>{gone.map(i => i.name).join(', ')}</Text>{kept.length ? '' : ' · no se cobró'}</Text>}
                       {o.can_review ? <Text style={st.review}>★ Calificá tu pedido</Text>
                         : !!o.review && <Text style={{ color: '#F59E0B', letterSpacing: 1 }}>{'★'.repeat(o.review.rating)}<Text style={{ color: colors.line }}>{'★'.repeat(5 - o.review.rating)}</Text></Text>}
                     </View>
@@ -143,8 +151,8 @@ export default function OrdersScreen() {
                       <Pressable style={[st.repeat, st.repeatMain, !canRepeat && { opacity: 0.45 }]} onPress={() => repeat(o)} disabled={!canRepeat} accessibilityRole="button" accessibilityLabel="Repetir pedido">
                         <Ionicons name="refresh" size={19} color="#fff" /><Text style={[st.repeatText, { color: '#fff' }]}>Repetir</Text>
                       </Pressable>
-                      <Pressable style={[st.repeat, { flex: 1 }]} onPress={() => router.push({ pathname: '/order/[id]', params: { id: String(o.id) } })} accessibilityRole="button">
-                        <Text style={st.repeatText}>Ver detalle</Text>
+                      <Pressable style={st.detail} onPress={() => router.push({ pathname: '/order/[id]', params: { id: String(o.id) } })} accessibilityRole="button" hitSlop={8}>
+                        <Text style={st.detailText}>Ver detalle</Text><Ionicons name="chevron-forward" size={16} color={colors.brand} />
                       </Pressable>
                     </View>
                   ) : (
@@ -183,11 +191,14 @@ const st = StyleSheet.create({
   statusText: { fontSize: 12, fontWeight: '900' },
   btns: { flexDirection: 'row', gap: 10, marginHorizontal: 16 },
   repeatMain: { flex: 1, backgroundColor: colors.brand, marginHorizontal: 0 },
+  detail: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 12, minHeight: 46 },
+  detailText: { color: colors.brand, fontWeight: '800', fontSize: 15 },
+  gone: { color: colors.muted, fontSize: 13 },
   month: { fontSize: 20, fontWeight: '800', color: colors.ink, paddingHorizontal: 16, marginTop: 14, marginBottom: 4 },
   card: { paddingVertical: 14, gap: 12, marginHorizontal: 16, marginBottom: 12, borderRadius: 22, backgroundColor: '#fff', borderWidth: 1, borderColor: colors.line,
     shadowColor: '#1E143C', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
   top: { flexDirection: 'row', gap: 12, paddingHorizontal: 14 },
-  logo: { width: 52, height: 52, borderRadius: 14, backgroundColor: colors.brandSoft, alignItems: 'center', justifyContent: 'center' },
+  logo: { width: 52, height: 52, borderRadius: 14, backgroundColor: colors.brandSoft, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   logoText: { color: colors.brand, fontWeight: '800', fontSize: 17 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' },
   when: { fontSize: 14.5, color: colors.ink },

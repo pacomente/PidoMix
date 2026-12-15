@@ -279,3 +279,66 @@ def test_publicidad_de_la_app_en_el_ticket_de_la_caja(env):
         db.query(Setting).filter_by(key="ticket_app_promo").delete()
         db.commit()
     platform.invalidate()
+
+
+def test_formato_supermercado_con_peso_y_ganancia_del_market(env):
+    """Trappi elige el formato de la caja (supermercado). Los productos por peso se cobran por los gramos de la balanza,
+    cada línea guarda su costo y, si es el Market, el tablero suma lo que dejó la mercadería del mostrador."""
+    from app.db import SessionLocal
+    from app.models import PosSale, Product, Setting, Store
+    from app.services import platform, profit
+    setting(pos_enabled=True, pos_commission_percent=0, pos_monthly_fee=0)
+    with SessionLocal() as db:
+        store = db.query(Store).filter_by(slug="burger-mix").one()
+        queso = Product(store_id=store.id, name="Queso de máquina", price=Decimal("12900"), sold_by_weight=True, cost_price=Decimal("8000"))
+        leche = Product(store_id=store.id, name="Leche entera 1 L", price=Decimal("1450"), barcode="7790001", stock=10, cost_price=Decimal("1000"))
+        db.add_all([queso, leche]); db.commit()
+        sid, qid, lid = store.id, queso.id, leche.id
+    a = client()
+    assert a.post("/admin/login", data=ADMIN, follow_redirects=False).status_code == 303
+    page = a.get(f"/admin/caja?store={sid}").text
+    assert "Formato de la caja" in page and "Supermercado" in page
+    tok = re.search(r'name="csrf_token" value="([^"]+)"', page).group(1)
+    a.post(f"/admin/caja/funciones?store={sid}", data={"csrf_token": tok, "format": "super", "f_stock": "1"})
+    c = client()
+    me = linked(c)
+    assert me["format"] == "super" and me["features"]["stock"]
+    dev = {"Authorization": "Bearer " + me["token"]}
+    cat = {p["id"]: p for p in c.get("/api/pos/v1/catalog", headers=dev).json()["products"]}
+    assert cat[qid]["by_weight"] and cat[qid]["price"] == 12900 and "by_weight" not in cat[lid] and cat[lid]["stock"] == 10
+    cashier = next(x["id"] for x in me["cashiers"] if x["name"] == "Sofi")
+    sale = {"cashier_id": cashier, "payment_method": "efectivo", "sold_at": "2026-10-14T18:00:00Z"}
+    # sin el peso no se acepta: el precio por kg no es lo que se cobra
+    bad = c.post("/api/pos/v1/sales", headers=dev, json={"sales": [{**sale, "client_uuid": str(uuid.uuid4()), "items": [{"product_id": qid, "quantity": 1}]}]}).json()["results"][0]
+    assert not bad["ok"] and "peso" in bad["error"]
+    r = c.post("/api/pos/v1/sales", headers=dev, json={"sales": [{**sale, "client_uuid": str(uuid.uuid4()), "items": [
+        {"product_id": qid, "quantity": 1, "grams": 350}, {"product_id": lid, "quantity": 2}]}]}).json()["results"][0]
+    assert r["ok"] and r["total"] == 4515 + 2900, r
+    with SessionLocal() as db:
+        s = db.get(PosSale, r["id"])
+        import json
+        items = json.loads(s.items)
+        assert items[0]["grams"] == 350 and items[0]["name"] == "Queso de máquina · 350 g" and items[0]["unit_cost"] == 2800
+        assert items[1]["unit_cost"] == 1000 and db.get(Product, lid).stock == 8
+        before = profit.summarize(db, profit.period("hoy"))
+        assert before.market_caja_sales == 0  # todavía no es el Market
+        db.add(Setting(key="market_store_slug", value="burger-mix")); db.commit()
+        platform.invalidate()
+        s = profit.summarize(db, profit.period("hoy"))
+        mine = [x for x in db.query(PosSale).filter_by(store_id=sid, voided=False).all() if x.created_at >= profit.period("hoy").start]
+        assert s.market_caja_sales == len(mine) and r["id"] in {x.id for x in mine}
+        assert s.net == s.total.profit + s.subscriptions + s.caja + s.market_caja_goods - s.cancelled_cost
+        db.query(Setting).filter_by(key="market_store_slug").delete(); db.commit()
+        platform.invalidate()
+    # esta venta sola: 7.415 cobrados − la comisión de la caja − (2.800 + 2 × 1.000) de costo
+    from app.services.profit import _market_caja, Summary
+    with SessionLocal() as db:
+        db.add(Setting(key="market_store_slug", value="burger-mix")); db.commit(); platform.invalidate()
+        one = Summary(period=profit.period("hoy"))
+        _market_caja(db, one, [PosSale.id == r["id"]])
+        assert one.market_caja_goods == Decimal("2615.00") - Decimal(db.get(PosSale, r["id"]).commission)
+        db.query(Setting).filter_by(key="market_store_slug").delete(); db.commit(); platform.invalidate()
+    page = a.get("/admin/finanzas/tablero?periodo=hoy").text
+    assert "Resultado de Trappi" in page
+    a.post(f"/admin/caja/funciones?store={sid}", data={"csrf_token": tok, "format": "gastro"})
+    assert linked(client())["format"] == "gastro"

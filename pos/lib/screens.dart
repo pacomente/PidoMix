@@ -670,6 +670,7 @@ class _SellScreenState extends State<SellScreen> {
   String _buffer = '';
   Timer? _bufferTimer;
   bool _dialog = false;
+  int mult = 1; // supermercado: "3 ×" y el próximo producto entra tres veces
 
   Caja get caja => widget.caja;
 
@@ -696,14 +697,37 @@ class _SellScreenState extends State<SellScreen> {
   }
 
   /// Agrega un producto: si tiene opciones en el menú (gustos, punto, extras) primero se eligen.
-  Future<void> pick(Map<String, dynamic> p) async {
+  Future<void> pick(Map<String, dynamic> p, {int? grams}) async {
     if (_blocked()) return;
+    if (caja.byWeight(p)) {
+      grams ??= await dialog<int>((_) => WeightDialog(product: p));
+      if (grams != null) caja.addProduct(p, grams: grams);
+      if (mounted) setState(() => mult = 1);
+      return;
+    }
     if (caja.groupsOf(p).isEmpty) {
-      caja.addProduct(p);
+      caja.addProduct(p, quantity: mult);
+      if (mult != 1) setState(() => mult = 1);
+      _stockWarning(p);
       return;
     }
     final r = await dialog<(List<Map<String, dynamic>>, String, int)>((_) => OptionsDialog(product: p, groups: caja.groupsOf(p)));
     if (r != null) caja.addProduct(p, modifiers: r.$1, note: r.$2, quantity: r.$3);
+  }
+
+  /// Supermercado: lo que va escribiendo en la barra (nombre o parte del código).
+  List<Map<String, dynamic>> _matches(String text) {
+    final q = _norm(text);
+    if (q.length < 2) return [];
+    return caja.products.where((p) => _norm(p['name'].toString()).contains(q) || (p['barcode'] ?? '').toString().startsWith(q)).take(6).toList();
+  }
+
+  /// Supermercado: avisa cuando quedan pocos de lo que acaba de pasar (para reponer a tiempo).
+  String? lowStock;
+  void _stockWarning(Map<String, dynamic> p) {
+    if (!caja.isSuper) return;
+    final left = caja.stockLeft(p['id'] as int);
+    setState(() => lowStock = left != null && left <= 3 ? (left <= 0 ? '${p['name']}: no queda más en el sistema. Revisá el stock.' : '${p['name']}: quedan $left. Avisá para reponer.') : lowStock);
   }
 
   List<Map<String, dynamic>> get visible {
@@ -748,15 +772,30 @@ class _SellScreenState extends State<SellScreen> {
     _buffer = '';
     if (b.isEmpty) return;
     if (RegExp(r'^\d+$').hasMatch(b) && _blocked()) return;
+    if (caja.isSuper) {
+      setState(() {});
+      final hit = caja.scan(b);
+      if (hit != null) {
+        pick(hit.$1, grams: hit.$2);
+        return;
+      }
+      final found = _matches(b);
+      if (found.isNotEmpty && !RegExp(r'^\d+$').hasMatch(b)) {
+        pick(found.first);
+      } else {
+        toast(context, 'No hay ningún producto con «$b». Si es un código nuevo, cargalo en el panel (Productos → Código de barras).', error: true);
+      }
+      return;
+    }
     if (b.length == 1 && RegExp(r'^[1-9]$').hasMatch(b)) {
       final i = int.parse(b) - 1;
       if (i < caja.quick.length) pick(caja.quick[i]);
       return;
     }
     if (RegExp(r'^\d{3,}$').hasMatch(b) || b.length >= 6) {
-      final p = caja.byBarcode(b);
-      if (p != null) {
-        pick(p);
+      final hit = caja.scan(b);
+      if (hit != null) {
+        pick(hit.$1, grams: hit.$2);
       } else {
         toast(context, 'No hay ningún producto con el código $b. Cargalo en el panel (Productos → Código de barras).', error: true);
       }
@@ -796,7 +835,7 @@ class _SellScreenState extends State<SellScreen> {
       LogicalKeyboardKey.f5: editNote,
       LogicalKeyboardKey.f11: holdOrResume,
       LogicalKeyboardKey.f2: charge,
-      LogicalKeyboardKey.f3: () => searchFocus.requestFocus(),
+      if (!caja.isSuper) LogicalKeyboardKey.f3: () => searchFocus.requestFocus(),
       LogicalKeyboardKey.f4: pointsPay,
       LogicalKeyboardKey.f6: freeAmount,
       LogicalKeyboardKey.f7: discount,
@@ -860,6 +899,26 @@ class _SellScreenState extends State<SellScreen> {
       }
     }
     final c = e.character;
+    if (caja.isSuper) {
+      // la barra de arriba: el lector "tipea" el código y Enter; el cajero escribe un nombre, o "3 *" para multiplicar
+      if (k == LogicalKeyboardKey.backspace) {
+        if (_buffer.isNotEmpty) setState(() => _buffer = _buffer.substring(0, _buffer.length - 1));
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.escape) {
+        if (e is KeyDownEvent) setState(() => _buffer.isNotEmpty ? _buffer = '' : mult = 1);
+        return KeyEventResult.handled;
+      }
+      if (c == '*' || k == LogicalKeyboardKey.numpadMultiply) {
+        if (e is KeyDownEvent) multiply();
+        return KeyEventResult.handled;
+      }
+      if (c != null && c.length == 1 && RegExp(r'[0-9A-Za-zñÑáéíóúÁÉÍÓÚ\-., ]').hasMatch(c)) {
+        setState(() => _buffer += c);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     if (c != null && c.length == 1 && RegExp(r'[0-9A-Za-zñÑáéíóúÁÉÍÓÚ\- ]').hasMatch(c)) {
       _buffer += c;
       _bufferTimer?.cancel();
@@ -867,6 +926,25 @@ class _SellScreenState extends State<SellScreen> {
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  /// "3 ×": lo que está escrito en la barra pasa a ser la cantidad del próximo producto.
+  void multiply() {
+    final n = int.tryParse(_buffer.trim());
+    if (n == null || n < 1 || n > 999) {
+      toast(context, 'Escribí la cantidad y después tocá × (por ejemplo 3 ×) y pasá el producto.');
+      return;
+    }
+    setState(() {
+      mult = n;
+      _buffer = '';
+    });
+  }
+
+  /// Teclado en pantalla del supermercado.
+  void typeKey(String k) {
+    setState(() => _buffer = k == '⌫' ? (_buffer.isEmpty ? '' : _buffer.substring(0, _buffer.length - 1)) : _buffer + k);
+    rootFocus.requestFocus();
   }
 
   Future<void> clearTicket() async {
@@ -1243,10 +1321,15 @@ class _SellScreenState extends State<SellScreen> {
             Expanded(
               child: salon && caja.table == null
                   ? SalonView(caja: caja, onOpen: openTable, onBack: () => setState(() => salon = false))
-                  : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Expanded(child: _catalog()),
-                      SizedBox(width: 430, child: _ticket()),
-                    ]),
+                  : caja.isSuper
+                      ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Expanded(child: _superTicket()),
+                          SizedBox(width: 400, child: _superPanel()),
+                        ])
+                      : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          Expanded(child: _catalog()),
+                          SizedBox(width: 430, child: _ticket()),
+                        ]),
             ),
             _shortcuts(),
           ]),
@@ -1593,6 +1676,312 @@ class _SellScreenState extends State<SellScreen> {
     );
   }
 
+  // ---------------------------------------------------------------- supermercado
+
+  /// Izquierda: la barra para escanear (siempre lista) y el ticket grande, como en la caja de un súper.
+  Widget _superTicket() {
+    final found = RegExp(r'[A-Za-zñÑ]').hasMatch(_buffer) ? _matches(_buffer) : <Map<String, dynamic>>[];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 10, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          height: 62,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: violet, width: 2),
+            boxShadow: const [BoxShadow(color: violetSoft, spreadRadius: 4)],
+          ),
+          child: Row(children: [
+            const Icon(Icons.qr_code_scanner, color: violet, size: 28),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                _buffer.isEmpty ? 'Escaneá el producto o escribí el nombre…' : _buffer,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 19, color: _buffer.isEmpty ? muted : ink, fontWeight: _buffer.isEmpty ? FontWeight.w400 : FontWeight.w700),
+              ),
+            ),
+            if (mult > 1)
+              InkWell(
+                onTap: () => setState(() => mult = 1),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(color: yellow, borderRadius: BorderRadius.circular(10)),
+                  child: Text('$mult ×', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                ),
+              ),
+          ]),
+        ),
+        if (found.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final (i, p) in found.indexed)
+              ActionChip(
+                backgroundColor: i == 0 ? violetSoft : Colors.white,
+                label: Text('${p['name']} · ${money(p['price'] as num)}${caja.byWeight(p) ? ' el kg' : ''}${i == 0 ? '   ↵' : ''}'),
+                onPressed: () async {
+                  setState(() => _buffer = '');
+                  await pick(p);
+                  rootFocus.requestFocus();
+                },
+              ),
+          ]),
+        ],
+        const SizedBox(height: 12),
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: line)),
+            clipBehavior: Clip.antiAlias,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: line))),
+                child: const Row(children: [
+                  SizedBox(width: 74, child: Text('CANT.', style: _th)),
+                  Expanded(child: Text('PRODUCTO', style: _th)),
+                  SizedBox(width: 130, child: Text('PRECIO', style: _th)),
+                  SizedBox(width: 110, child: Text('TOTAL', textAlign: TextAlign.right, style: _th)),
+                  SizedBox(width: 44),
+                ]),
+              ),
+              Expanded(
+                child: caja.cart.isEmpty
+                    ? Center(
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(Icons.qr_code_scanner, size: 54, color: line),
+                          const SizedBox(height: 10),
+                          const Text('Pasá el primer producto por el lector', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 4),
+                          Text('Para llevar varios: escribí la cantidad, tocá × y pasalo una vez.${caja.held.isNotEmpty ? '\nHay ${caja.held.length} ticket(s) en espera (F11).' : ''}',
+                              textAlign: TextAlign.center, style: const TextStyle(color: muted)),
+                        ]),
+                      )
+                    : ListView.builder(itemCount: caja.cart.length, itemBuilder: (_, i) => _superRow(i)),
+              ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  static const _th = TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: muted, letterSpacing: .5);
+
+  Widget _superRow(int i) {
+    final l = caja.cart[i];
+    final on = i == caja.selected;
+    final left = l.productId != null ? caja.stockLeft(l.productId!) : null;
+    final product = l.productId == null ? null : caja.products.where((p) => p['id'] == l.productId).firstOrNull;
+    final promo = product != null ? caja.promoNow(product) : null;
+    return InkWell(
+      onTap: () {
+        caja.select(i);
+        rootFocus.requestFocus();
+      },
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 58),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: on ? const Color(0xFFFFFBEA) : null,
+          border: Border(left: BorderSide(color: on ? yellow : Colors.transparent, width: 4), bottom: const BorderSide(color: Color(0xFFF1EDF7))),
+        ),
+        child: Row(children: [
+          SizedBox(
+            width: 70,
+            child: Text(l.grams != null ? (l.grams! / 1000).toStringAsFixed(3).replaceAll('.', ',') : '${l.quantity}',
+                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+          ),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
+                Text(l.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                if (l.grams != null) _tag('por kg', violetSoft, violetDark),
+                if (promo != null) _tag(promo, greenSoft, const Color(0xFF0B6B45)),
+                if (left != null && left <= 3) _tag(left <= 0 ? 'sin stock' : 'quedan $left', const Color(0xFFFFF4E5), orange),
+              ]),
+              if (l.grams != null)
+                Text('${weightLabel(l.grams!)} · ${money(l.unitPrice)} el kg', style: const TextStyle(color: muted, fontSize: 13))
+              else if (on && caja.cart.length > 1)
+                const Text('Recién pasado · + y − cambian la cantidad', style: TextStyle(color: muted, fontSize: 13)),
+            ]),
+          ),
+          SizedBox(
+            width: 130,
+            child: Text(l.grams != null ? weightLabel(l.grams!) : '${money(l.unit)}${l.quantity > 1 ? ' c/u' : ''}', style: const TextStyle(color: muted, fontSize: 15)),
+          ),
+          SizedBox(width: 110, child: Text(money(l.total), textAlign: TextAlign.right, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+          SizedBox(
+            width: 44,
+            child: IconButton(
+              tooltip: 'Quitar (Supr)',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, size: 20, color: muted),
+              onPressed: () {
+                caja.select(i);
+                lessOrRemove(0);
+              },
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _tag(String text, Color bg, Color fg) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+        child: Text(text, style: TextStyle(color: fg, fontSize: 11.5, fontWeight: FontWeight.w700)),
+      );
+
+  /// Lo que no tiene código de barras (fruta, pan, bolsa): primero lo que se vende por peso, después lo más vendido sin código.
+  List<Map<String, dynamic>> get _noCode {
+    final out = <Map<String, dynamic>>[];
+    for (final p in [...caja.products.where(caja.byWeight), ...caja.favorites, ...caja.products]) {
+      final code = (p['barcode'] ?? '').toString().trim();
+      if ((caja.byWeight(p) || code.isEmpty) && !out.any((x) => x['id'] == p['id'])) out.add(p);
+      if (out.length == 6) break;
+    }
+    return out;
+  }
+
+  static const _superTints = [Color(0xFFFFE9B8), Color(0xFFE3F7E9), Color(0xFFFFD9C9), Color(0xFFD7F0FF), Color(0xFFEDE4FF), Color(0xFFFFF0F5)];
+
+  /// Derecha: el total grande, lo que no tiene código, el teclado y COBRAR.
+  Widget _superPanel() {
+    final items = caja.cart.fold<int>(0, (a, l) => a + (l.grams != null ? 1 : l.quantity));
+    final saved = caja.promoDiscount + caja.discount + caja.pointsDiscount;
+    final noCode = _noCode;
+    return Container(
+      decoration: const BoxDecoration(color: Colors.white, border: Border(left: BorderSide(color: line))),
+      padding: const EdgeInsets.all(16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+          decoration: BoxDecoration(color: dark, borderRadius: BorderRadius.circular(18)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Total a cobrar', style: TextStyle(color: Color(0xFFC9C2DA))),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(money(caja.total), style: const TextStyle(color: Colors.white, fontSize: 46, fontWeight: FontWeight.w900, height: 1.1))),
+            Row(children: [
+              Expanded(
+                child: Text('$items artículo${items == 1 ? '' : 's'} · ${caja.cart.length} línea${caja.cart.length == 1 ? '' : 's'}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFFC9C2DA))),
+              ),
+              if (saved > 0)
+                Flexible(
+                  child: Text('Ahorró ${money(saved)}',
+                      maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.right, style: const TextStyle(color: Color(0xFF6EE7B7), fontWeight: FontWeight.w700)),
+                ),
+            ]),
+          ]),
+        ),
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (lowStock != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(color: const Color(0xFFFFF4E5), border: Border.all(color: const Color(0xFFFAD7A0)), borderRadius: BorderRadius.circular(12)),
+                  child: Row(children: [
+                    const Icon(Icons.warning_amber_rounded, color: orange, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(lowStock!, style: const TextStyle(color: orange, fontWeight: FontWeight.w700))),
+                    InkWell(onTap: () => setState(() => lowStock = null), child: const Icon(Icons.close, size: 18, color: orange)),
+                  ]),
+                ),
+              ],
+              if (noCode.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text('SIN CÓDIGO (FRUTA, PAN, BOLSA)', style: _th),
+                const SizedBox(height: 6),
+                GridView.count(
+                  crossAxisCount: 3,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 2.4,
+                  children: [
+                    for (final (i, p) in noCode.indexed)
+                      Material(
+                        color: _superTints[i % _superTints.length],
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () async {
+                            await pick(p);
+                            rootFocus.requestFocus();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                              Text(p['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                              Text(caja.byWeight(p) ? 'por kg' : money(p['price'] as num), style: const TextStyle(color: muted, fontSize: 12)),
+                            ]),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 12),
+              const Text('CANTIDAD', style: _th),
+              const SizedBox(height: 6),
+              GridView.count(
+                crossAxisCount: 4,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 2.1,
+                children: [
+                  for (final k in ['7', '8', '9', '×', '4', '5', '6', '⌫', '1', '2', '3', '0'])
+                    Material(
+                      key: ValueKey('tecla-$k'),
+                      color: k == '×' || k == '⌫' ? violetSoft : bg,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => k == '×' ? multiply() : typeKey(k),
+                        child: Center(
+                          child: k == '⌫'
+                              ? const Icon(Icons.backspace_outlined, color: violetDark, size: 22)
+                              : Text(k == '×' ? '× Mult.' : k, style: TextStyle(fontSize: k == '×' ? 15 : 19, fontWeight: FontWeight.w800, color: k == '×' ? violetDark : ink)),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ]),
+          ),
+        ),
+        if (caja.held.isNotEmpty)
+          TextButton.icon(
+            onPressed: () => dialog((_) => HeldDialog(caja: caja)),
+            icon: const Icon(Icons.pause_circle_outline, size: 18, color: orange),
+            label: Text('En espera (${caja.held.length})', style: const TextStyle(color: orange, fontWeight: FontWeight.w700)),
+          )
+        else
+          const SizedBox(height: 6),
+        SizedBox(
+          height: 70,
+          child: FilledButton(
+            onPressed: caja.cart.isEmpty ? null : charge,
+            style: FilledButton.styleFrom(backgroundColor: green, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+            child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Text('Cobrar', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
+              SizedBox(width: 10),
+              Kbd('F2', light: true),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
   Widget _payButton(String id, String label) {
     final icon = switch (id) { 'efectivo' => '💵', 'mercadopago' => '📱', 'transferencia' => '🏦', 'debito' => '💳', 'credito' => '💳', _ => '💰' };
     final short = switch (id) { 'mercadopago' => 'Mercado Pago', 'transferencia' => 'Transferencia', _ => label };
@@ -1650,7 +2039,20 @@ class _SellScreenState extends State<SellScreen> {
       );
 
   Widget _shortcuts() {
-    final items = <(String, String, VoidCallback)>[
+    // supermercado: una sola fila con lo que se usa en la caja de un súper (las demás teclas siguen andando)
+    final items = caja.isSuper
+        ? <(String, String, VoidCallback)>[
+            ('F2', 'Cobrar', charge),
+            ('*', 'Multiplicar', multiply),
+            ('Supr', 'Quitar', () => lessOrRemove(0)),
+            ('F11', 'En espera', holdOrResume),
+            ('F6', 'Monto libre', freeAmount),
+            ('F7', 'Descuento', discount),
+            ('F9', 'Ventas · devolución', sales),
+            ('Ctrl+E', 'Retiro', cashMovement),
+            ('F10', 'Cerrar caja', closeShift),
+          ]
+        : <(String, String, VoidCallback)>[
       ('F2', 'Cobrar', charge),
       ('F3', 'Buscar', () => searchFocus.requestFocus()),
       if (caja.pointsPayEnabled) ('F4', 'Puntos', pointsPay),
@@ -1687,6 +2089,81 @@ class _SellScreenState extends State<SellScreen> {
         ),
         IconButton(tooltip: 'Cambiar cajero', onPressed: caja.logout, icon: const Icon(Icons.logout, size: 20, color: violet)),
       ]),
+    );
+  }
+}
+
+// ---------------------------------------------------------------- pesar
+
+/// Producto por peso: el cajero escribe lo que marcó la balanza (en gramos o en kilos con coma).
+/// Con una etiqueta de balanza (código que empieza con 2) no hace falta: el peso viene en el código.
+class WeightDialog extends StatefulWidget {
+  const WeightDialog({super.key, required this.product});
+  final Map<String, dynamic> product;
+  @override
+  State<WeightDialog> createState() => _WeightDialogState();
+
+  /// "350" -> 350 g; "0,350" o "1,2" -> kilos; "2" -> 2 kg.
+  static int? parse(String text) {
+    final t = text.trim().toLowerCase().replaceAll('kg', '').replaceAll('g', '').trim();
+    if (t.isEmpty) return null;
+    if (t.contains(',') || t.contains('.')) {
+      final kg = double.tryParse(t.replaceAll(',', '.'));
+      return kg == null ? null : (kg * 1000).round();
+    }
+    final n = int.tryParse(t);
+    if (n == null) return null;
+    return n <= 50 ? n * 1000 : n;
+  }
+}
+
+class _WeightDialogState extends State<WeightDialog> {
+  final ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final g = WeightDialog.parse(ctrl.text);
+    final ok = g != null && g > 0 && g <= 50000;
+    final perKg = (widget.product['price'] as num).toDouble();
+    void done() {
+      if (ok) Navigator.pop(context, g);
+    }
+
+    return AlertDialog(
+      title: Text('Pesar: ${widget.product['name']}'),
+      content: SizedBox(
+        width: 380,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${money(perKg)} el kg', style: const TextStyle(color: muted)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: ctrl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+            decoration: const InputDecoration(hintText: '0,350', suffixText: 'kg o gramos'),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => done(),
+          ),
+          const SizedBox(height: 10),
+          Wrap(spacing: 8, children: [
+            for (final q in [250, 500, 1000]) ActionChip(label: Text(weightLabel(q)), onPressed: () => Navigator.pop(context, q)),
+          ]),
+          const SizedBox(height: 12),
+          Text(ok ? '${weightLabel(g)} = ${money((perKg * g / 1000 * 100).round() / 100)}' : 'Escribí el peso que marcó la balanza.',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: ok ? ink : muted)),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(onPressed: ok ? done : null, child: const Text('Agregar')),
+      ],
     );
   }
 }

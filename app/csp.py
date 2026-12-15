@@ -3,7 +3,7 @@ from .config import settings
 
 CSP = '; '.join([
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",  # los scripts son propios; hay codigo inline en las plantillas
+    "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com",  # propios (con inline en las plantillas) y Google Tag Manager en la web pública
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",  # fotos de Cloudinary, mapas

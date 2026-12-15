@@ -4,7 +4,7 @@ La app no usa la sesion del navegador: el carrito vive en el telefono y se manda
 cotizacion o pedido, igual que la ubicacion. Las reglas (horarios, zonas, cupones, estados)
 son las mismas de la web porque se reusan los mismos servicios.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, File, Form, Header, Query, Request, UploadFile
@@ -99,6 +99,9 @@ def store_json(s: Store, loc=None, full=False) -> dict:
         'id': s.id, 'slug': s.slug, 'name': s.name, 'category': cat or None, 'description': s.description,
         'logo_url': cdn(s.logo_url, 'logo'), 'cover_url': cdn(s.cover_url, 'card'), 'emoji': v['emoji'], 'hue': v['hue'],
         'featured': s.featured, 'is_open': open_now, 'open_text': None if open_now else open_text(s),
+        # «Nuevo» solo el primer mes en Trappi (sin calificaciones no alcanza: un local de hace meses no es nuevo)
+        'is_new': bool(s.created_at and s.created_at >= datetime.utcnow() - timedelta(days=30)),
+        'tienda': bool(verticals.tienda_key(s.store_category)),  # ferretería, librería…: va en la sección Tiendas
         # cerrado ahora pero se puede programar el pedido para cuando abra
         'can_schedule': open_now or bool(schedule.options(s)),
         'schedule_hint': None if open_now else schedule.hint(s),
@@ -202,6 +205,11 @@ def require_app_enabled(request: Request, db: Session = Depends(get_db)) -> None
         raise AppDisabled(platform.app_status(cfg, 'clientes')['message'])
 
 
+def _best_sellers(db: Session, cid: int | None, limit: int = 12) -> list:
+    from ..services.bestsellers import best_sellers
+    return best_sellers(db, cid, limit, PRODUCT_OPTS)
+
+
 @router.get('/home')
 def home(lat: float | None = None, lng: float | None = None, city: str | None = None, db: Session = Depends(get_db)):
     loc = loc_from(lat, lng)
@@ -213,7 +221,7 @@ def home(lat: float | None = None, lng: float | None = None, city: str | None = 
     cats = db.scalars(select(Category).where(Category.active).order_by(Category.display_order, Category.name)).all()
     stores = db.scalars(select(Store).options(*STORE_OPTS).where(plans.visible_clause(), cities.store_clause(cid)).order_by(Store.featured.desc(), Store.name).limit(30)).all()
     promos = db.scalars(select(Product).options(*PRODUCT_OPTS).where(Product.status == ProductStatus.ACTIVO, plans.visible_product_clause(), cities.product_clause(cid), Product.previous_price.is_not(None), Product.previous_price > Product.price).order_by(Product.featured.desc(), Product.display_order).limit(10)).all()
-    popular = db.scalars(select(Product).options(*PRODUCT_OPTS).where(Product.status == ProductStatus.ACTIVO, plans.visible_product_clause(), cities.product_clause(cid)).order_by(Product.featured.desc(), Product.display_order).limit(12)).all()
+    popular = _best_sellers(db, cid)
     store_items = with_discounts(db, [store_json(s, loc) for s in stores])
     if loc:  # con ubicacion: primero los que llegan, y entre ellos los mas cercanos
         store_items.sort(key=lambda s: (not s['coverage']['delivers'], s['coverage']['distance_km'] is None, s['coverage']['distance_km'] or 0))
@@ -397,7 +405,8 @@ def quote_json(db: Session, body: QuoteIn, acct=None) -> tuple[dict, dict, dict 
         'store': ({**store_json(store, loc), 'coverage': coverage_json(store, loc, cart['coverage']), 'mp_available': mp_available(db, store)} if store else None),
         'items': [{'product_id': i['product'].id, 'name': i['product'].name, 'quantity': i['quantity'], 'unit_price': num(i['unit_price']),
                    'line_total': num(i['line_total']), 'modifiers': [o.id for o in i['modifiers']], 'modifiers_text': i['modifiers_text'] or None,
-                   'line_key': i['line_key'], 'grams': i.get('grams')} for i in cart['items']],
+                   'line_key': i['line_key'], 'grams': i.get('grams'),
+                   'emoji': visual(i['product'].name, i['product'].category.name if i['product'].category else '', default='🛍️')['emoji']} for i in cart['items']],
         'dropped': len(body.items) - len(cart['items']),  # lineas que ya no se pueden pedir (producto pausado, otro local...)
         'subtotal': num(cart['subtotal']), 'shipping': num(shipping), 'discount': num(discount), 'coupon_error': coupon_error,
         'coupon_code': coupon_code, 'coupon_auto': coupon_auto,  # el automatico del local se aplica solo
@@ -482,7 +491,7 @@ def order_json(o: Order) -> dict:
     return {
         'id': o.id, 'status': o.status.value, 'status_label': STATUS_LABEL[o.status.value], 'created_at': iso(o.created_at),
         'scheduled_for': iso(o.scheduled_for) if o.scheduled_for else None, 'scheduled_label': schedule.label(o.scheduled_for) or None,
-        'store': {'slug': o.store.slug, 'name': o.store.name, 'whatsapp': o.store.whatsapp, 'eta_min': o.store.prep_minutes},
+        'store': {'slug': o.store.slug, 'name': o.store.name, 'whatsapp': o.store.whatsapp, 'eta_min': o.store.prep_minutes, 'logo_url': cdn(o.store.logo_url, 'logo')},
         'errand': errands.public(o),  # mandado: qué es, dónde se retira y quién recibe (None en un pedido de un local)
         'eta_text': eta_text(o),  # "Llega aprox. 21:40–21:55" (con lo que eligio el local al aceptar o la demora actual)
         'delivery_method': o.delivery_method, 'address': o.address,

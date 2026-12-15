@@ -76,16 +76,16 @@ export default function CartScreen() {
             const item = q?.items.find(x => x.product_id === l.product_id);
             return (
               <View key={`${l.product_id}-${l.modifiers.join('-')}-${l.grams ?? ''}`} style={[st.line, i > 0 && st.lineSep]}>
-                <View style={st.ill}><Ill e={emojiOf(item?.name ?? l.name)} size={34} /></View>
+                <View style={st.ill}><Ill e={item?.emoji || emojiOf(item?.name ?? l.name)} size={34} /></View>
                 <View style={{ flex: 1 }}>
                   <Text style={st.lname} numberOfLines={2}>{l.name}{l.grams ? ` · ${weightLabel(l.grams)}` : ''}</Text>
                   {!!extra && <Text style={st.lsub} numberOfLines={1}>{extra}</Text>}
                   <View style={st.qty}>
-                    <Pressable onPress={() => setQuantity(i, l.quantity - 1)} hitSlop={6} accessibilityLabel={l.quantity === 1 ? `Quitar ${l.name}` : 'Uno menos'}>
-                      {l.quantity === 1 ? <Ionicons name="trash-outline" size={16} color={colors.bad} /> : <Text style={st.qtyBtn}>−</Text>}
+                    <Pressable onPress={() => setQuantity(i, l.quantity - 1)} style={st.qtyHit} accessibilityRole="button" accessibilityLabel={l.quantity === 1 ? `Quitar ${l.name}` : `Uno menos de ${l.name}`}>
+                      {l.quantity === 1 ? <Ionicons name="trash-outline" size={18} color={colors.bad} /> : <Ionicons name="remove" size={20} color={colors.brand} />}
                     </Pressable>
-                    <Text style={st.qtyText}>× {l.quantity}</Text>
-                    <Pressable onPress={() => setQuantity(i, l.quantity + 1)} hitSlop={6} accessibilityLabel="Uno más"><Text style={st.qtyBtn}>+</Text></Pressable>
+                    <Text style={st.qtyText} accessibilityLabel={`${l.quantity} unidades`}>{l.quantity}</Text>
+                    <Pressable onPress={() => setQuantity(i, l.quantity + 1)} style={st.qtyHit} accessibilityRole="button" accessibilityLabel={`Uno más de ${l.name}`}><Ionicons name="add" size={20} color={colors.brand} /></Pressable>
                   </View>
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 4 }}>
@@ -126,7 +126,7 @@ export default function CartScreen() {
           <Ill e="📞" size={26} />
           <View style={{ flex: 1 }}>
             <Text style={st.callTitle}>{byWeight ? 'Si falta un corte, llamame' : 'Si falta algo, llamame'}</Text>
-            <Text style={st.callSub}>Si no, lo reemplazan por uno parecido</Text>
+            <Text style={st.callSub}>Si no, te ofrecemos un reemplazo en la app y elegís vos</Text>
           </View>
           <Switch value={callIfMissing} onValueChange={setCallIfMissing} trackColor={{ true: '#16A34A', false: colors.line }} thumbColor="#fff" accessibilityLabel="Si falta algo, llamame" />
         </View>
@@ -134,7 +134,7 @@ export default function CartScreen() {
       <View style={[st.footer, { paddingBottom: insets.bottom + 12 }]}>
         <Pressable onPress={() => router.push('/checkout')} disabled={!q || belowMin || !!closed || !!q.dropped || quote.loading}
           style={[st.go, (!q || belowMin || !!closed || !!q?.dropped || quote.loading) && { opacity: 0.5 }]} accessibilityRole="button">
-          <Text style={st.goText}>Confirmar pedido</Text>
+          <Text style={st.goText}>Continuar</Text>
           <Text style={st.goText}>{approx}{money(q ? q.total : localSubtotal)}</Text>
         </Pressable>
       </View>
@@ -164,9 +164,9 @@ const st = StyleSheet.create({
   ill: { width: 52, height: 52, borderRadius: 16, backgroundColor: '#FFF1F2', alignItems: 'center', justifyContent: 'center' },
   lname: { fontWeight: '900', color: colors.ink, fontSize: 15.5 },
   lsub: { color: colors.muted, fontSize: 13, marginTop: 1 },
-  qty: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 },
-  qtyBtn: { fontSize: 18, fontWeight: '900', color: colors.brand },
-  qtyText: { fontWeight: '800', color: colors.muted },
+  qty: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, alignSelf: 'flex-start', backgroundColor: '#F4F1FB', borderRadius: 22 },
+  qtyHit: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  qtyText: { fontWeight: '900', color: colors.ink, fontSize: 16, minWidth: 22, textAlign: 'center' },
   lprice: { fontWeight: '900', color: colors.ink, fontSize: 16 },
   weighs: { backgroundColor: '#FFF7E6', borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
   weighsText: { color: '#92400E', fontWeight: '800', fontSize: 11.5 },

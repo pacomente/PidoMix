@@ -20,6 +20,10 @@ export type Coverage = {
 };
 
 export type Store = {
+  /** se sumó a Trappi en el último mes (muestra «Nuevo») */
+  is_new?: boolean;
+  /** rubro de Tiendas (ferretería, librería…): no se mezcla con la comida en el inicio */
+  tienda?: boolean;
   id: number;
   slug: string;
   name: string;
@@ -167,7 +171,7 @@ export type StorePromo = { id: number; name: string; kind: 'nxm' | 'percent' | '
 
 export type Quote = {
   store: (Store & { mp_available?: boolean }) | null;
-  items: { product_id: number; name: string; quantity: number; unit_price: number; line_total: number; modifiers: number[]; modifiers_text: string | null; line_key: string; grams?: number | null }[];
+  items: { product_id: number; name: string; quantity: number; unit_price: number; line_total: number; modifiers: number[]; modifiers_text: string | null; line_key: string; grams?: number | null; emoji?: string }[];
   dropped: number;
   subtotal: number;
   shipping: number;
@@ -234,7 +238,7 @@ export type Order = {
   /** "Llega aprox. 21:40–21:55": con el tiempo que eligió el local al aceptar o la demora actual */
   eta_text?: string | null;
   created_at: string;
-  store: { slug: string; name: string; whatsapp: string | null; eta_min: number };
+  store: { slug: string; name: string; whatsapp: string | null; eta_min: number; logo_url?: string | null };
   delivery_method: 'delivery' | 'retiro';
   address: string | null;
   steps: OrderStep[];

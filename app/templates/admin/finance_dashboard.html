@@ -29,7 +29,7 @@
 .fin-bar i{display:block;height:100%;background:#16A34A;border-radius:8px}
 </style>
 <div class="review-filters">{% for k, label in periods.items() %}<a class="btn small {{ '' if p.key == k else 'secondary' }}" href="?periodo={{ k }}">{{ label }}</a>{% endfor %}</div>
-<p class="muted">{{ p.label }}. Pedidos entregados; se compara con los {{ p.days }} días anteriores. La ganancia de Trappi es la comisión más el margen del envío cuando reparte la flota (lo cobrado menos el pago al cadete y el costo operativo). El resultado suma también Trappi Caja (comisiones y abono del mostrador).</p>
+<p class="muted">{{ p.label }}. Pedidos entregados; se compara con los {{ p.days }} días anteriores. La ganancia de Trappi es la comisión más el margen del envío cuando reparte la flota (lo cobrado menos el pago al cadete y el costo operativo). El resultado suma también Trappi Caja (comisiones y abono del mostrador) y la ganancia de la mercadería del Market (ventas menos el precio de costo).</p>
 
 <div class="stat-row fin-kpis">
   <div><span>Facturación (lo que pagaron los clientes)</span><b>{{ ars(now.total.gmv) }}</b>{{ delta(now.total.gmv, before.total.gmv, true) }}</div>
@@ -71,11 +71,18 @@
       <dt>Costo operativo <span class="muted-small">· estimado (configuración)</span></dt><dd class="neg">{{ ars(-now.total.operating_cost) }}</dd>
       <dt>Puntos Trappi que pone Trappi</dt><dd class="{{ 'neg' if now.total.points_trappi }}">{{ ars(-now.total.points_trappi) }}</dd>
       <dt>Descuentos de retención</dt><dd class="{{ 'neg' if now.total.voucher }}">{{ ars(-now.total.voucher) }}</dd>
+      {% if now.total.goods %}<dt>Mercadería del Market <span class="muted-small">· ventas del Market menos el precio de costo</span></dt><dd class="{{ 'neg' if now.total.goods < 0 }}">{{ ars(now.total.goods) }}</dd>{% endif %}
       <dt>Ganancia en pedidos</dt><dd><b>{{ ars(now.total.profit) }}</b></dd>
       {% if now.caja_sales or now.caja %}<dt><b>Trappi Caja</b> <span class="muted-small">· {{ now.caja_sales }} ventas en el mostrador ({{ ars(now.caja_gmv) }})</span></dt><dd></dd>
       <dt>Comisiones de la caja</dt><dd>{{ ars(now.caja_commission) }}</dd>
       {% if now.caja_fees %}<dt>Abono de la caja</dt><dd>{{ ars(now.caja_fees) }}</dd>{% endif %}
       {% if now.caja_points %}<dt>Puntos en el mostrador <span class="muted-small">· parte de Trappi</span></dt><dd class="neg">{{ ars(-now.caja_points) }}</dd>{% endif %}{% endif %}
+      {% if now.market_orders or now.market_caja_sales %}<dt><b>Trappi Market</b> <span class="muted-small">· {{ now.market_orders }} pedidos · ventas {{ ars(now.market_sales) }}</span></dt><dd></dd>
+      <dt>Lo que le queda al Market <span class="muted-small">· ventas − comisión − puntos y cobro online</span></dt><dd>{{ ars(now.market_store_net) }}</dd>
+      <dt>Costo de la mercadería</dt><dd class="neg">{{ ars(-now.market_cogs) }}</dd>
+      <dt>Ganancia de la mercadería <span class="muted-small">· ya sumada en la ganancia en pedidos</span></dt><dd><b class="{{ 'neg' if now.market_own < 0 else 'pos' }}">{{ ars(now.market_own) }}</b></dd>
+      {% if now.market_caja_sales %}<dt>Mercadería vendida en el mostrador <span class="muted-small">· {{ now.market_caja_sales }} ventas en la caja ({{ ars(now.market_caja_gmv) }}) − comisión − costo</span></dt><dd><b class="{{ 'neg' if now.market_caja_goods < 0 else 'pos' }}">{{ ars(now.market_caja_goods) }}</b></dd>{% endif %}
+      {% if now.market_missing_cost %}<dt class="muted-small" style="grid-column:1/-1;color:#B45309">⚠ {{ now.market_missing_cost }} productos vendidos sin precio de costo: la ganancia del Market sale de más. Cargalo en Productos.</dt>{% endif %}{% endif %}
       <dt>Abonos mensuales cobrados</dt><dd>{{ ars(now.subscriptions) }}</dd>
       <dt>Costo de pedidos cancelados</dt><dd class="{{ 'neg' if now.cancelled_cost }}">{{ ars(-now.cancelled_cost) }} <span class="muted-small">· {{ now.cancelled }} cancelados{% if now.cancel_rate is not none %} ({{ ('%g' % now.cancel_rate|float)|replace('.', ',') }} %){% endif %}</span></dd>
       <dt>Resultado de la operación</dt><dd><b class="{{ 'neg' if now.net < 0 else 'pos' }}">{{ ars(now.net) }}</b></dd>
@@ -88,6 +95,7 @@
     <dl class="kv fin-kv">
       <dt>Efectivo en manos de repartidores</dt><dd>{{ ars(totals.cash_pending) }}</dd>
       <dt>Trappi les debe a comercios</dt><dd>{{ ars(totals.merchant_owed) }}</dd>
+      {% if now.market_orders %}<dt class="muted-small" style="grid-column:1/-1">Lo del Market figura en «Trappi les debe a comercios», pero es tuyo: es el mismo bolsillo.</dt>{% endif %}
       <dt>Comercios le deben a Trappi</dt><dd>{{ ars(totals.merchant_owes) }}</dd>
       <dt>Ganancias de repartidores a liquidar</dt><dd>{{ ars(totals.earnings_pending) }}</dd>
       <dt>Puntos sin usar de los clientes <span class="muted-small">· {{ '{:,}'.format(pts.points).replace(',', '.') }} puntos</span></dt><dd>{{ ars(pts.value) }}</dd>

@@ -98,7 +98,9 @@ export default function OrderScreen() {
           {!!o.proof_photo && <Image source={{ uri: API_URL + o.proof_photo }} style={{ width: '100%', height: 200, borderRadius: radius.sm, marginTop: 8 }} resizeMode="cover" accessibilityLabel="Foto de prueba del repartidor" />}
         </View>
       )}
-      {cancelled && <View style={[st.card, { backgroundColor: colors.badSoft, borderColor: colors.badSoft }]}><Text style={{ color: colors.bad, fontWeight: '700' }}>{o.delivery_issue ? 'Cancelamos este pedido porque no se pudo entregar.' : 'El local canceló este pedido.'}</Text></View>}
+      {cancelled && <View style={[st.card, { backgroundColor: colors.badSoft, borderColor: colors.badSoft }]}><Text style={{ color: colors.bad, fontWeight: '700' }}>{o.delivery_issue ? 'Cancelamos este pedido porque no se pudo entregar.'
+        : o.items.length > 0 && o.items.every(i => i.removed) ? `Lo cancelamos porque no había ninguno de los productos. No se te cobra nada${o.refund_due ? ' y te devolvemos lo que pagaste' : ''}.`
+        : 'El local canceló este pedido.'}</Text></View>}
       {!!o.substitutions?.length && <SubstitutionCard o={o} token={saved.token} onDone={res.refresh} />}
       {!!o.weight && <WeightCard o={o} token={saved.token} onDone={res.refresh} />}
       {!!o.pay_path && (

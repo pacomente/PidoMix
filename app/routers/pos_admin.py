@@ -50,6 +50,7 @@ def pos_page(request: Request, db: Session = Depends(get_db)):
             ctx['current'] = pos.shift_summary(db, ctx['shift'])
         ctx['points_pay'] = pos_points.enabled(db, s)
         ctx['features'], ctx['feature_names'] = pos_salon.features(s), pos_salon.FEATURES
+        ctx['pos_format'], ctx['formats'] = pos_salon.pos_format(s), pos_salon.FORMATS
         if ctx['features']['screen']:
             base = (settings.public_base_url or str(request.base_url)).rstrip('/')
             ctx['screen_url'] = f'{base}/llamador/{pos_salon.screen_code(db, s)}'
@@ -464,6 +465,10 @@ async def pos_features(request: Request, db: Session = Depends(get_db)):
     old = pos_salon.features(s)
     on = [k for k in pos_salon.FEATURES if f.get(f'f_{k}') in ('1', 'on')]
     s.pos_features = json.dumps(on)
-    audit.log(db, 'pos.features', 'store', s.id, user=u, old=[k for k, v in old.items() if v], new=on, ip=client_ip(request))
+    old_format = pos_salon.pos_format(s)
+    if f.get('format') in pos_salon.FORMATS:
+        s.pos_format = None if f.get('format') == 'gastro' else f.get('format')
+    audit.log(db, 'pos.features', 'store', s.id, user=u, old={'features': [k for k, v in old.items() if v], 'format': old_format},
+              new={'features': on, 'format': pos_salon.pos_format(s)}, ip=client_ip(request))
     db.commit()
     return _back(u, s, 'features')

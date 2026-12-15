@@ -35,6 +35,17 @@ FEATURES = {
 }
 
 
+FORMATS = {
+    'gastro': 'Gastronomía (restaurantes, rotiserías, bares): productos con foto, mesas, cocina y llamador',
+    'super': 'Supermercado (supermercados, almacenes, despensas): escanear, multiplicar, vender por peso y avisos de stock',
+}
+
+
+def pos_format(store) -> str:
+    """Pantalla de la caja según el rubro. Vacío: gastronomía (como fue siempre)."""
+    return store.pos_format if store.pos_format in FORMATS else 'gastro'
+
+
 def features(store) -> dict[str, bool]:
     try:
         on = set(json.loads(store.pos_features or '[]'))

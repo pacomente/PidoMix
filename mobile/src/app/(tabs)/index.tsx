@@ -66,12 +66,13 @@ export default function HomeScreen() {
   const d = home.data;
   const stores = useMemo(() => d?.stores ?? [], [d]);
   const near = useMemo(() => {
-    let list = [...stores];
+    // las tiendas (ferretería, librería…) tienen su tarjeta arriba: en «Cerca tuyo» va lo de comer y el almacén
+    let list = d?.tiendas ? stores.filter(s => !s.tienda) : [...stores];
     if (quick === 'fast') list = list.filter(s => s.is_open).sort((a, b) => a.eta_min - b.eta_min);
     if (quick === 'promos') list = list.filter(s => s.max_discount || s.coupon);
     if (quick === 'free') list = list.filter(s => s.delivery_enabled && (s.coverage.cost === 0 || s.free_shipping_from));
     return list;
-  }, [stores, quick]);
+  }, [stores, quick, d?.tiendas]);
   const night = useMemo(() => stores.filter(s => NIGHT_RUBROS.includes(s.rubro || '') && s.is_open), [stores]);
   const storeOf = useMemo(() => new Map(stores.map(s => [s.slug, s])), [stores]);
 

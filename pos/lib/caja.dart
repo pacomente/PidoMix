@@ -15,9 +15,11 @@ enum Stage { loading, link, cashier, openShift, sell }
 /// [note]: aclaración para la cocina ("sin cebolla").
 /// [sent]: en una mesa, ya se mandó a la cocina (sacarla la autoriza el dueño).
 class Line {
-  Line({this.productId, required this.name, required this.unitPrice, this.quantity = 1, List<Map<String, dynamic>>? modifiers, this.note = '', this.sent = false})
+  Line({this.productId, required this.name, required this.unitPrice, this.quantity = 1, List<Map<String, dynamic>>? modifiers, this.note = '', this.sent = false, this.grams})
       : modifiers = modifiers ?? [];
   bool sent;
+  /// por peso (supermercado): [unitPrice] es el precio por kg y esto los gramos de la balanza
+  final int? grams;
   final int? productId;
   final String name;
   final double unitPrice; // precio del producto, sin las opciones
@@ -25,27 +27,28 @@ class Line {
   String note;
   int quantity;
   double get extras => modifiers.fold(0.0, (a, m) => a + ((m['price'] as num?) ?? 0).toDouble());
-  double get unit => unitPrice + extras;
+  double get unit => grams != null ? (unitPrice * grams! / 1000 * 100).round() / 100 : unitPrice + extras;
   double get total => unit * quantity;
   String get modifiersText => modifiers.map((m) => m['name']).join(', ');
 
   /// Mismo producto, mismas opciones y misma aclaración: se suma a la línea en vez de agregar otra.
   bool sameAs(int? id, List<Map<String, dynamic>> mods, String n) =>
-      productId == id && n == note && ({for (final m in modifiers) m['id']}.containsAll({for (final m in mods) m['id']})) && modifiers.length == mods.length;
+      grams == null && productId == id && n == note && ({for (final m in modifiers) m['id']}.containsAll({for (final m in mods) m['id']})) && modifiers.length == mods.length;
 
   Map<String, dynamic> toJson() => {
         if (productId != null) 'product_id': productId,
         if (productId == null) 'name': name,
         if (productId == null) 'unit_price': unitPrice,
         'quantity': quantity,
+        'grams': ?grams,
         if (modifiers.isNotEmpty) 'modifiers': [for (final m in modifiers) m['id']],
         if (note.isNotEmpty) 'note': note,
       };
 
   /// Para guardar el ticket en espera en la compu y volver a armarlo.
   Map<String, dynamic> toLocal() =>
-      {'product_id': productId, 'name': name, 'unit_price': unitPrice, 'quantity': quantity, 'modifiers': modifiers, 'note': note, 'sent': sent};
-  Line copy(int qty) => Line(productId: productId, name: name, unitPrice: unitPrice, quantity: qty, modifiers: [...modifiers], note: note, sent: sent);
+      {'product_id': productId, 'name': name, 'unit_price': unitPrice, 'quantity': quantity, 'modifiers': modifiers, 'note': note, 'sent': sent, 'grams': grams};
+  Line copy(int qty) => Line(productId: productId, name: name, unitPrice: unitPrice, quantity: qty, modifiers: [...modifiers], note: note, sent: sent, grams: grams);
   static Line fromLocal(Map m) => Line(
         productId: m['product_id'] as int?,
         name: m['name'].toString(),
@@ -54,17 +57,26 @@ class Line {
         modifiers: ((m['modifiers'] as List?) ?? []).cast<Map>().map((x) => x.cast<String, dynamic>()).toList(),
         note: (m['note'] ?? '').toString(),
         sent: m['sent'] == true,
+        grams: (m['grams'] as num?)?.toInt(),
       );
 
   /// Como sale en el ticket y en la comanda.
   Map<String, dynamic> preview() => {
-        'name': name,
+        'name': grams != null ? '$name · ${weightLabel(grams!)}' : name,
         'quantity': quantity,
         'unit_price': unit,
         'total': total,
         if (modifiers.isNotEmpty) 'modifiers_text': modifiersText,
         if (note.isNotEmpty) 'note': note,
       };
+}
+
+/// 350 -> "350 g", 1000 -> "1 kg", 1250 -> "1,25 kg" (igual que en la app y el panel).
+String weightLabel(int grams) {
+  if (grams < 1000) return '$grams g';
+  var kg = (grams / 1000).toStringAsFixed(3);
+  kg = kg.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  return '${kg.replaceAll('.', ',')} kg';
 }
 
 String money(num v) {
@@ -419,10 +431,17 @@ class Caja extends ChangeNotifier {
 
   // ---------- ticket ----------
 
-  void addProduct(Map<String, dynamic> p, {List<Map<String, dynamic>> modifiers = const [], String note = '', int quantity = 1}) {
+  void addProduct(Map<String, dynamic> p, {List<Map<String, dynamic>> modifiers = const [], String note = '', int quantity = 1, int? grams}) {
     if (locked) return;
     final id = p['id'] as int;
     final n = note.trim();
+    if (grams != null) {
+      // por peso: cada pesada es su propia línea
+      cart.add(Line(productId: id, name: p['name'] as String, unitPrice: (p['price'] as num).toDouble(), grams: grams.clamp(1, 50000)));
+      selected = cart.length - 1;
+      notifyListeners();
+      return;
+    }
     final i = cart.indexWhere((l) => !l.sent && l.sameAs(id, modifiers, n));
     if (i >= 0) {
       cart[i].quantity = (cart[i].quantity + quantity).clamp(1, 999);
@@ -457,6 +476,37 @@ class Caja extends ChangeNotifier {
       if ((p['barcode'] ?? '').toString().trim() == c) return p;
     }
     return null;
+  }
+
+  /// Lo que leyó el lector: el código del producto, o la etiqueta de la balanza (EAN-13 que empieza con 2:
+  /// 2 + 1 dígito + código del producto (5) + peso en gramos (5) + verificador). Devuelve el producto y los gramos.
+  (Map<String, dynamic>, int?)? scan(String code) {
+    final c = code.trim();
+    final p = byBarcode(c);
+    if (p != null) return (p, null);
+    if (RegExp(r'^2\d{12}$').hasMatch(c)) {
+      final plu = int.parse(c.substring(2, 7));
+      final grams = int.parse(c.substring(7, 12));
+      for (final x in products) {
+        final b = int.tryParse((x['barcode'] ?? '').toString().trim());
+        if (b != null && b == plu && x['by_weight'] == true && grams > 0) return (x, grams);
+      }
+    }
+    return null;
+  }
+
+  bool byWeight(Map<String, dynamic> p) => p['by_weight'] == true;
+
+  /// Pantalla de venta según el rubro (lo elige Trappi en el panel): gastro (la de siempre) o super.
+  bool get isSuper => me['format'] == 'super';
+
+  /// Cuántos quedan de ese producto después de lo que ya está en el ticket (null: sin control de stock).
+  int? stockLeft(int productId) {
+    final p = products.where((x) => x['id'] == productId).firstOrNull;
+    final st = p?['stock'] as num?;
+    if (st == null) return null;
+    final inCart = cart.where((l) => l.productId == productId).fold<int>(0, (a, l) => a + l.quantity);
+    return st.toInt() - inCart;
   }
 
   bool addBarcode(String code) {

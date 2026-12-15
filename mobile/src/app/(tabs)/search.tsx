@@ -6,18 +6,21 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Ill } from '@/components/kit';
-import { openRubro } from '@/components/market';
+import { Carousel, openRubro, ProductTile, Section } from '@/components/market';
+import { VerticalTiles } from '@/components/verticals';
 import { BigStoreCard, shipText, StoreBadge } from '@/components/store-card';
 import { Empty, ErrorState, Loading } from '@/components/ui';
 import { api } from '@/lib/api';
 import { money } from '@/lib/format';
+import { load, save } from '@/lib/storage';
 import { colors } from '@/lib/theme';
 import type { Product, Store } from '@/lib/types';
 import { useFetch } from '@/lib/useFetch';
 import { useApp } from '@/state/app-state';
 
 type Mode = 'products' | 'stores' | 'cheap' | 'fast';
-const HINTS = ['Tomate', 'Coca Cola', 'Nalga', 'Pan', 'Ibuprofeno', 'Helado'];
+const RECENT_KEY = 'search:recent';
+const RECENT_MAX = 6;
 
 /** Buscar en todos los locales: el producto agrupado por comercio, con el precio (por kg) para comparar. */
 export default function SearchScreen() {
@@ -30,6 +33,23 @@ export default function SearchScreen() {
   const [loading, setLoading] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const home = useFetch(() => api.home(location), [location?.lat, location?.lng]);
+  // búsquedas recientes (solo en este teléfono)
+  const [recent, setRecent] = useState<string[]>([]);
+  useEffect(() => { load<string[]>(RECENT_KEY, []).then(setRecent); }, []);
+  const remember = (term: string) => {
+    const t = term.trim();
+    if (t.length < 2) return;
+    setRecent(prev => {
+      const next = [t, ...prev.filter(x => x.toLowerCase() !== t.toLowerCase())].slice(0, RECENT_MAX);
+      save(RECENT_KEY, next);
+      return next;
+    });
+  };
+  const forget = (term?: string) => setRecent(prev => {
+    const next = term ? prev.filter(x => x !== term) : [];
+    save(RECENT_KEY, next);
+    return next;
+  });
 
   // búsqueda con espera corta para no consultar en cada tecla
   useEffect(() => {
@@ -46,7 +66,25 @@ export default function SearchScreen() {
     return () => { alive = false; clearTimeout(t); };
   }, [q, location, attempt]);
 
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2 || !found || (!found.products.length && !found.stores.length)) return;
+    const t = setTimeout(() => remember(term), 1500);
+    return () => clearTimeout(t);
+  }, [found]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const active = q.trim().length >= 2;
+  // rubros: cuántos locales abiertos hay ahora en cada uno
+  const openBy = useMemo(() => {
+    const m = new Map<string, { open: number; total: number }>();
+    (home.data?.stores ?? []).forEach(s => {
+      if (!s.category) return;
+      const v = m.get(s.category) ?? { open: 0, total: 0 };
+      v.total += 1; if (s.is_open) v.open += 1;
+      m.set(s.category, v);
+    });
+    return m;
+  }, [home.data]);
   const storeInfo = useMemo(() => new Map([...(home.data?.stores ?? []), ...(found?.stores ?? [])].map(s => [s.slug, s])), [home.data, found]);
   // productos agrupados por local (el más barato primero con «Más barato»; el más rápido, por demora)
   const groups = useMemo(() => {
@@ -67,8 +105,9 @@ export default function SearchScreen() {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={[st.top, { paddingTop: insets.top + 10 }]}>
         <View style={[st.box, active && st.boxOn]}>
-          <Ill e="🔍" size={22} />
-          <TextInput value={q} onChangeText={setQ} placeholder="Buscá un producto o un local" placeholderTextColor={colors.muted} style={st.input} returnKeyType="search" autoCorrect={false} accessibilityLabel="Buscar" />
+          <Ionicons name="search" size={21} color={active ? colors.brand : colors.muted} />
+          <TextInput value={q} onChangeText={setQ} placeholder="Buscá un producto o un local" placeholderTextColor={colors.muted} style={st.input} returnKeyType="search" autoCorrect={false} accessibilityLabel="Buscar"
+            onSubmitEditing={() => remember(q)} />
           {!!q && <Pressable onPress={() => setQ('')} hitSlop={10} accessibilityLabel="Borrar"><Ionicons name="close" size={20} color={colors.muted} /></Pressable>}
         </View>
         {active && (
@@ -85,18 +124,47 @@ export default function SearchScreen() {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 32 }}>
         {!active && (
           <>
-            <Text style={st.h2}>Buscá en todos los locales</Text>
-            <View style={st.hints}>
-              {HINTS.map(t => <Pressable key={t} onPress={() => setQ(t)} style={st.hint} accessibilityRole="button"><Ill e="🔍" size={14} /><Text style={st.hintText}>{t}</Text></Pressable>)}
-            </View>
+            {recent.length > 0 && (
+              <Section title="Tus búsquedas" action="Borrar" onAction={() => forget()}>
+                <View style={st.recent}>
+                  {recent.map((t, i) => (
+                    <View key={t} style={[st.recentRow, i > 0 && st.recentLine]}>
+                      <Pressable onPress={() => setQ(t)} style={st.recentHit} accessibilityRole="button" accessibilityLabel={`Buscar ${t}`}>
+                        <Ionicons name="time-outline" size={20} color={colors.muted} />
+                        <Text style={st.recentText} numberOfLines={1}>{t}</Text>
+                      </Pressable>
+                      <Pressable onPress={() => forget(t)} hitSlop={12} style={st.recentX} accessibilityRole="button" accessibilityLabel={`Borrar ${t} de tus búsquedas`}>
+                        <Ionicons name="close" size={18} color={colors.muted} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              </Section>
+            )}
+            {!!home.data?.popular?.length && (
+              <Section title="Lo más pedido">
+                <Carousel gap={12}>{home.data.popular.map(p => <ProductTile key={p.id} product={p} width={132} />)}</Carousel>
+              </Section>
+            )}
+            {(!!home.data?.market || !!home.data?.tiendas) && (
+              <>
+                <Text style={st.h2}>Explorá</Text>
+                <VerticalTiles market={home.data?.market} tiendas={home.data?.tiendas} />
+              </>
+            )}
             <Text style={st.h2}>Rubros</Text>
             <View style={st.grid}>
-              {(home.data?.store_categories ?? []).map(c => (
-                <Pressable key={c.id} style={st.cell} onPress={() => openRubro(c)} accessibilityRole="button" accessibilityLabel={c.name}>
-                  <View style={st.cellBox}><Ill e={c.emoji} size={44} /></View>
-                  <Text style={st.cellText} numberOfLines={1}>{c.name}</Text>
-                </Pressable>
-              ))}
+              {(home.data?.store_categories ?? []).map(c => {
+                const n = openBy.get(c.name);
+                return (
+                  <Pressable key={c.id} style={st.cell} onPress={() => openRubro(c)} accessibilityRole="button"
+                    accessibilityLabel={`${c.name}${n ? `, ${n.open ? `${n.open} abiertos` : 'cerrado ahora'}` : ''}`}>
+                    <View style={st.cellBox}><Ill e={c.emoji} size={44} /></View>
+                    <Text style={st.cellText} numberOfLines={1}>{c.name}</Text>
+                    {!!n && <Text style={[st.cellOpen, !n.open && { color: colors.muted }]} numberOfLines={1}>{n.open ? `${n.open} ${n.open === 1 ? 'abierto' : 'abiertos'}` : 'cerrado ahora'}</Text>}
+                  </Pressable>
+                );
+              })}
             </View>
             {!home.data && home.loading && <Loading />}
           </>
@@ -159,9 +227,13 @@ const st = StyleSheet.create({
   chipOn: { backgroundColor: colors.ink, borderColor: colors.ink },
   chipText: { fontWeight: '800', color: colors.ink, fontSize: 14 },
   h2: { fontSize: 20, fontWeight: '900', color: colors.ink, paddingHorizontal: 16, marginTop: 18, marginBottom: 10, letterSpacing: -0.4 },
-  hints: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16 },
-  hint: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff', borderRadius: 99, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: colors.line },
-  hintText: { fontWeight: '700', color: colors.ink },
+  recent: { backgroundColor: '#fff', borderRadius: 18, marginHorizontal: 16, overflow: 'hidden' },
+  recentRow: { flexDirection: 'row', alignItems: 'center' },
+  recentLine: { borderTopWidth: 1, borderTopColor: colors.line },
+  recentHit: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16, paddingVertical: 14, minHeight: 48 },
+  recentText: { flex: 1, fontSize: 16, fontWeight: '600', color: colors.ink },
+  recentX: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  cellOpen: { fontSize: 11.5, fontWeight: '700', color: colors.good, textAlign: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 11, rowGap: 10 },
   cell: { width: '25%', paddingHorizontal: 5 },
   cellBox: { backgroundColor: '#fff', borderRadius: 20, aspectRatio: 1, alignItems: 'center', justifyContent: 'center' },

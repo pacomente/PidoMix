@@ -12,6 +12,7 @@
       <input name="name" required placeholder="Nombre">
       <input name="price" required type="text" inputmode="decimal" autocomplete="off" placeholder="Precio (ej: 18.800)">
       <input name="previous_price" type="text" inputmode="decimal" autocomplete="off" placeholder="Precio anterior (opcional, ej: 21.000)">
+      <input name="cost_price" type="text" inputmode="decimal" autocomplete="off" placeholder="Precio de costo (opcional: lo que te sale comprarlo)" title="Solo lo ves vos. Sirve para saber cuánto ganás con cada producto.">
     </div>
     <textarea name="description" placeholder="Descripción"></textarea>
     <div class="field-grid">
@@ -49,7 +50,7 @@
       {% for p in products %}
       <tr>
         <td style="width:60px">{% if p.image_url %}<img class="thumb" src="{{ p.image_url|cdn('thumb') }}" alt="">{% else %}<span class="thumb-ph" aria-hidden="true">{{ p.name[:1]|upper }}</span>{% endif %}</td>
-        <td><b class="cell-title">{{ p.name }}</b>{% if p.featured %} <span class="pill pill-warn" title="Destacado">Destacado</span>{% endif %}{% if p.sold_by_weight %} <span class="pill" title="Se vende por peso">⚖️ Por kg</span>{% endif %}<div class="muted-small">{{ p.category.name if p.category else 'Sin categoría' }}{% if p.previous_price and p.previous_price > p.price %} · antes {{ p.previous_price|money }}{% endif %}</div></td>
+        <td><b class="cell-title">{{ p.name }}</b>{% if p.featured %} <span class="pill pill-warn" title="Destacado">Destacado</span>{% endif %}{% if p.sold_by_weight %} <span class="pill" title="Se vende por peso">⚖️ Por kg</span>{% endif %}<div class="muted-small">{{ p.category.name if p.category else 'Sin categoría' }}{% if p.previous_price and p.previous_price > p.price %} · antes {{ p.previous_price|money }}{% endif %}{% if p.cost_price is not none and p.price %} · costo {{ p.cost_price|money }} · ganás {{ ((p.price - p.cost_price) / p.price * 100)|round|int }} %{% endif %}</div></td>
         {% if user.role.value == 'SUPERADMIN' %}<td>{{ p.store.name }}</td>{% endif %}
         <td class="num"><input class="quick-in" data-quick="{{ p.id }}" data-field="price" value="{{ '%.0f'|format(p.price) if p.price == p.price|round else p.price }}" inputmode="decimal" aria-label="Precio de {{ p.name }}" title="Escribí y apretá Enter para guardar"></td>
         <td class="num"><input class="quick-in {{ 'bad' if p.stock is not none and p.stock == 0 else ('warn' if p.stock is not none and p.stock <= 3) }}" data-quick="{{ p.id }}" data-field="stock" value="{{ p.stock if p.stock is not none else '' }}" placeholder="—" inputmode="numeric" aria-label="Stock de {{ p.name }}" title="Vacío = sin límite. Enter para guardar"></td>
@@ -68,6 +69,7 @@
               <input name="name" value="{{ p.name }}" required>
               <input name="price" type="text" inputmode="decimal" autocomplete="off" value="{{ (p.price)|string|replace('.00', '') }}" required>
               <input name="previous_price" type="text" inputmode="decimal" autocomplete="off" value="{{ (p.previous_price or '')|string|replace('.00', '') }}">
+              <input name="cost_price" type="text" inputmode="decimal" autocomplete="off" placeholder="Precio de costo (opcional)" title="Solo lo ves vos. Sirve para saber cuánto ganás con cada producto." value="{{ (p.cost_price if p.cost_price is not none else '')|string|replace('.00', '') }}">
             </div>
             <textarea name="description" id="desc-{{ p.id }}">{{ p.description or '' }}</textarea>
             {% if platform().get('merchant_ai_enabled') %}<button type="button" class="btn small secondary js-ai-desc" data-id="{{ p.id }}" style="margin:-4px 0 10px">✨ Escribir con IA</button>{% endif %}
