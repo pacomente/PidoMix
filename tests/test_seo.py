@@ -78,3 +78,26 @@ def test_inicio_privadas_sitemap_y_robots(env):
     assert f"/delivery/{env['city']}</loc>" in sm and f"/tienda/{env['store']}</loc>" in sm and "/sumate</loc>" in sm and "<lastmod>" in sm
     robots = c.get("/robots.txt").text
     assert "Disallow: /admin" in robots and "Disallow: /checkout" in robots and "Sitemap: http://testserver/sitemap.xml" in robots
+
+
+def test_google_tag_manager_solo_en_la_web_publica(env):
+    """El contenedor de Tag Manager va en las páginas públicas (y la CSP lo deja cargar), nunca en el panel.
+    Un ID con otro formato no se imprime en el <script>."""
+    from app.db import SessionLocal
+    from app.models import Setting
+    from app.services import platform
+    c = client()
+    home = c.get("/")
+    assert 'googletagmanager.com/gtm.js?id=GTM-WFM2D3XP' in home.text
+    assert "https://www.googletagmanager.com" in home.headers["content-security-policy"]
+    assert "googletagmanager" in c.get("/sumate").text
+    assert "googletagmanager" not in c.get("/admin/login").text
+    with SessionLocal() as db:
+        db.add(Setting(key="gtm_id", value='GTM-1"><script>alert(1)</script>'))
+        db.commit()
+    platform.invalidate()
+    assert "googletagmanager" not in c.get("/").text
+    with SessionLocal() as db:
+        db.query(Setting).filter_by(key="gtm_id").delete()
+        db.commit()
+    platform.invalidate()

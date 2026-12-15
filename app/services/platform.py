@@ -93,6 +93,8 @@ OPTIONS = [
            'Apagado, la tarjeta de Trappi Market desaparece del inicio (el local y su comandera siguen igual). Sirve para cortar el Market sin borrar el slug.', 'apps'),
     Option('market_store_slug', 'str', '', 'Trappi Market: el local de Trappi',
            'El slug del local propio de Trappi (por ejemplo "trappi-market"). Sale arriba de todo en el inicio de la app, con su diseño noche y lima. Vacío: sin Market.', 'apps'),
+    Option('gtm_id', 'str', 'GTM-WFM2D3XP', 'Google Tag Manager de la web',
+           'El ID del contenedor (GTM-XXXXXXX). Se carga solo en la web pública (no en el panel ni en la app). Vacío: sin Tag Manager.', 'apps'),
     Option('tiendas_enabled', 'bool', True, 'Sección Tiendas en la app',
            'Junta los comercios que no son comida (ferretería, librería, regalos, mascotas, celulares, vivero, ropa) en su propia sección del inicio.', 'apps'),
     Option('app_clientes_latest_version', 'version', '', 'Última versión publicada de la app de clientes',
@@ -532,3 +534,9 @@ def app_promo(db: Session, store_name: str = '', pos: bool = False) -> dict | No
     text = (cfg['ticket_app_pos_text'] if pos else cfg['ticket_app_text']).replace('{local}', store_name or 'este local')
     return {'title': title, 'text': text, 'url': cfg['ticket_app_url'],
             'iphone': 'Pedí también en trappi.com.ar' if pos else '¿Tenés iPhone? Pedí en trappi.com.ar'}
+
+
+def gtm_id(cfg: dict | None = None) -> str:
+    """ID de Google Tag Manager para la web pública, solo si tiene el formato GTM-XXXX (nada raro en el <script>)."""
+    raw = ((cfg or current()).get('gtm_id') or '').strip().upper()
+    return raw if re.fullmatch(r'GTM-[A-Z0-9]{4,12}', raw) else ''

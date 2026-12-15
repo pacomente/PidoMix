@@ -133,6 +133,7 @@ templates.env.globals['city_of'] = cities.for_request  # ciudad del visitante (m
 from ..services import seo as _seo
 templates.env.globals.update(seo_org=_seo.organization, seo_base=_seo.base, seo_noindex=_seo.noindex, seo_footer_links=_seo.footer_links)
 templates.env.globals['multi_city'] = cities.multi_for_templates
+templates.env.globals['gtm_id'] = platform_settings.gtm_id  # Google Tag Manager (solo la web pública)
 templates.env.filters['km'] = format_km
 
 

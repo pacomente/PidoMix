@@ -41,6 +41,7 @@ templates = Jinja2Templates(directory=str(Path(__file__).resolve().parents[1] / 
 templates.env.filters['cdn'] = cdn
 templates.env.globals['platform'] = platform_settings.current  # mapas, mantenimiento (con cache)
 templates.env.globals['ASSET_VERSION'] = ASSET_VERSION
+templates.env.globals['gtm_id'] = platform_settings.gtm_id  # Google Tag Manager (solo la web pública)
 from ..services import weight as _weight  # noqa: E402
 templates.env.globals['catalog_style'] = _weight.catalog_style
 templates.env.globals['weight_preview'] = _weight.preview

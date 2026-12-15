@@ -7,7 +7,7 @@
 <link rel="preload" href="/static/fonts/jakarta-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/css/site.css?v={{ ASSET_VERSION }}">
 <script>document.documentElement.classList.add('js')</script>
-</head><body>
+{% include 'public/_gtm.html' %}</head><body>
 <header class="nav">
   <a class="logo" href="{{ base or '/' }}" aria-label="Trappi"><i>T</i><span>Trapp<b>i</b></span></a>
   <nav class="links" aria-label="Secciones"><a href="{{ base or '/' }}#zonas">Zonas</a><a href="{{ base or '/' }}#locales">Para locales</a><a href="{{ base }}/repartidores"{% if page == 'repartidores' %} class="on"{% endif %}>Repartidores</a><a href="{{ base }}/empresas"{% if page == 'empresas' %} class="on"{% endif %}>Empresas</a><a href="{{ base or '/' }}#nosotros">Nosotros</a></nav>
