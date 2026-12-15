@@ -372,3 +372,22 @@ def test_si_no_queda_ningun_producto_se_cancela_solo(env):
     c.post(f"/admin/comandas/armar/{oid}/item/{cola}/reemplazo", data={"product_id": ""})
     c.post(f"/admin/comandas/armar/{oid}/item/{hielo}/reemplazo", data={"product_id": ""})
     assert items(oid)[0] == "CANCELADO" and total(oid) == (paid, paid)
+
+
+def test_lo_mas_pedido_de_la_web_no_repite_las_ofertas(env):
+    """Web: «Lo más pedido» sale de las ventas y no repite lo que ya está en «Ofertas de hoy»."""
+    import re
+    from decimal import Decimal
+    from app.db import SessionLocal
+    from app.models import Product
+    with SessionLocal() as db:
+        p = db.get(Product, pid("Gaseosa premium 2 L")); p.previous_price = Decimal("6000"); db.commit()  # queda en ofertas
+    html = env.get("/").text
+    assert "Ofertas de hoy" in html and "Lo más pedido" in html
+    ofertas = html[html.index("Ofertas de hoy"):]
+    ofertas = ofertas[:ofertas.index("</section>")]
+    mas = html[html.index("Lo más pedido"):]
+    mas = mas[:mas.index("</section>")]
+    assert "Gaseosa premium 2 L" in ofertas and "Gaseosa premium 2 L" not in mas
+    with SessionLocal() as db:
+        db.get(Product, pid("Gaseosa premium 2 L")).previous_price = None; db.commit()

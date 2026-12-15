@@ -204,9 +204,11 @@ def home(request: Request, db: Session = Depends(get_db)):
     store_cats = db.scalars(select(StoreCategory).where(StoreCategory.active).order_by(StoreCategory.name)).all()
     active = select(Product).options(*PRODUCT_CARD).where(Product.status == ProductStatus.ACTIVO, plans.visible_product_clause(), cities.product_clause(cid)).order_by(Product.featured.desc(), Product.display_order)
     promos = db.scalars(active.where(Product.previous_price.is_not(None), Product.previous_price > Product.price).limit(10)).all()
-    products = db.scalars(active.limit(12)).all()
     acct = accounts.from_session(request, db)
     picks = recommendations.recommend(db, acct, cid, get_location(request), get_favorites(request), limit=10)
+    # lo más pedido de verdad, sin repetir lo que ya sale en «Ofertas de hoy» y «Recomendado para vos»
+    from ..services.bestsellers import best_sellers
+    products = best_sellers(db, cid, 12, PRODUCT_CARD, exclude=[p.id for p in promos] + [x.product.id for x in picks])
     comeback = retention.offer(db, acct) if acct else {'reminder': None, 'voucher': None}
     from ..services import upsell
     last = upsell.last_delivered(db, [int(i) for i, _ in request.session.get("orders", [])], acct.id if acct else None)
