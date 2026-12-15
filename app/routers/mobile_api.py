@@ -499,7 +499,7 @@ def order_json(o: Order) -> dict:
     return {
         'id': o.id, 'status': o.status.value, 'status_label': STATUS_LABEL[o.status.value], 'created_at': iso(o.created_at),
         'scheduled_for': iso(o.scheduled_for) if o.scheduled_for else None, 'scheduled_label': schedule.label(o.scheduled_for) or None,
-        'store': {'slug': o.store.slug, 'name': o.store.name, 'whatsapp': o.store.whatsapp, 'eta_min': o.store.prep_minutes},
+        'store': {'slug': o.store.slug, 'name': o.store.name, 'whatsapp': o.store.whatsapp, 'eta_min': o.store.prep_minutes, 'logo_url': cdn(o.store.logo_url, 'logo')},
         'errand': errands.public(o),  # mandado: qué es, dónde se retira y quién recibe (None en un pedido de un local)
         'eta_text': eta_text(o),  # "Llega aprox. 21:40–21:55" (con lo que eligio el local al aceptar o la demora actual)
         'delivery_method': o.delivery_method, 'address': o.address,

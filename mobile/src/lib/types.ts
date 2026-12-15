@@ -234,7 +234,7 @@ export type Order = {
   /** "Llega aprox. 21:40–21:55": con el tiempo que eligió el local al aceptar o la demora actual */
   eta_text?: string | null;
   created_at: string;
-  store: { slug: string; name: string; whatsapp: string | null; eta_min: number };
+  store: { slug: string; name: string; whatsapp: string | null; eta_min: number; logo_url?: string | null };
   delivery_method: 'delivery' | 'retiro';
   address: string | null;
   steps: OrderStep[];
