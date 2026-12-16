@@ -318,6 +318,8 @@ def _lines(db: Session, store: Store, raw_items) -> tuple[list[dict], Decimal]:
     from . import checkout, weight
     out, subtotal = [], ZERO
     for i in raw_items:
+        if not isinstance(i, dict):
+            raise PosError('Hay un producto que no es válido.')
         try:
             qty = int(i.get('quantity') or 0)
         except (TypeError, ValueError):
@@ -359,9 +361,12 @@ def _lines(db: Session, store: Store, raw_items) -> tuple[list[dict], Decimal]:
             unit, name = money(i.get('unit_price')), (str(i.get('name') or 'Monto libre').strip() or 'Monto libre')[:80]
             if unit <= 0 or unit > MAX_AMOUNT:
                 raise PosError('El monto libre no es válido.')
-        line = money(unit * qty)
+        back = bool(i.get('return')) and bool(pid)  # cambio: lo que el cliente devuelve resta (y el stock vuelve)
+        line = money(unit * qty) * (-1 if back else 1)
         subtotal += line
         row = {'product_id': int(pid) if pid else None, 'name': name, 'quantity': qty, 'unit_price': float(unit), 'total': float(line)}
+        if back:
+            row['return'] = True
         if grams:
             row['grams'] = grams
         if pid:
@@ -375,6 +380,8 @@ def _lines(db: Session, store: Store, raw_items) -> tuple[list[dict], Decimal]:
         if note:
             row['note'] = note
         out.append(row)
+    if subtotal < 0:
+        raise PosError('Lo que devuelve vale más que lo que lleva: para devolver la plata, anulá la venta original (Ventas).')
     return out, subtotal
 
 
@@ -445,7 +452,7 @@ def record_sale(db: Session, store: Store, data: dict, now: datetime | None = No
         sold_at = now
     sold_at = min(max(sold_at, now - timedelta(days=7)), now + timedelta(minutes=5))
     from . import pos_salon
-    promo_off, promos = pos_salon.promos_for_sale(db, store, items, sold_at)  # 2x1, combos, happy hour: a la hora de la venta
+    promo_off, promos = pos_salon.promos_for_sale(db, store, [it for it in items if not it.get('return')], sold_at)  # 2x1, combos, happy hour: a la hora de la venta
     discount = money(data.get('discount'))
     if discount < 0 or discount > subtotal - promo_off:
         discount = max(ZERO, min(discount, subtotal - promo_off))  # la venta ya se hizo: no se rechaza por una promo que cambió
@@ -657,7 +664,7 @@ def favorites(db: Session, store: Store, days: int = 30) -> list[int]:
                           .order_by(PosSale.id.desc()).limit(3000)):
         try:
             for it in json.loads(raw or '[]'):
-                if it.get('product_id'):
+                if it.get('product_id') and not it.get('return'):
                     count[int(it['product_id'])] += int(it.get('quantity') or 0)
         except (ValueError, TypeError):
             continue

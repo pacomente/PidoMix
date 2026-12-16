@@ -671,6 +671,7 @@ class _SellScreenState extends State<SellScreen> {
   Timer? _bufferTimer;
   bool _dialog = false;
   int mult = 1; // supermercado: "3 ×" y el próximo producto entra tres veces
+  bool returning = false; // tiendas: el próximo producto es lo que el cliente devuelve (cambio)
 
   Caja get caja => widget.caja;
 
@@ -703,6 +704,18 @@ class _SellScreenState extends State<SellScreen> {
       grams ??= await dialog<int>((_) => WeightDialog(product: p));
       if (grams != null) caja.addProduct(p, grams: grams);
       if (mounted) setState(() => mult = 1);
+      return;
+    }
+    if (caja.isShop) {
+      final back = returning;
+      if (caja.groupsOf(p).isEmpty) {
+        caja.addProduct(p, back: back);
+      } else {
+        final r = await dialog<(List<Map<String, dynamic>>, String, int)>((_) => OptionsDialog(product: p, groups: caja.groupsOf(p), shop: true, returning: back));
+        if (r == null) return;
+        caja.addProduct(p, modifiers: r.$1, quantity: r.$3, back: back);
+      }
+      if (back && mounted) setState(() => returning = false);
       return;
     }
     if (caja.groupsOf(p).isEmpty) {
@@ -839,7 +852,7 @@ class _SellScreenState extends State<SellScreen> {
       LogicalKeyboardKey.f4: pointsPay,
       LogicalKeyboardKey.f6: freeAmount,
       LogicalKeyboardKey.f7: discount,
-      LogicalKeyboardKey.f8: reprint,
+      LogicalKeyboardKey.f8: caja.isShop ? exchange : reprint,
       LogicalKeyboardKey.f9: sales,
       LogicalKeyboardKey.f10: closeShift,
       LogicalKeyboardKey.f12: settings,
@@ -1004,9 +1017,21 @@ class _SellScreenState extends State<SellScreen> {
     if (r != null) caja.applyPointsPay(r);
   }
 
+  /// Tiendas: el próximo producto que se elige es el que el cliente devuelve (resta del ticket y vuelve al stock).
+  void exchange() {
+    if (_blocked()) return;
+    setState(() => returning = !returning);
+    if (returning) toast(context, 'Cambio: elegí o escaneá lo que el cliente devuelve. Después cargá lo que se lleva.');
+    rootFocus.requestFocus();
+  }
+
   Future<void> charge({String? method}) async {
     if (caja.cart.isEmpty) {
       toast(context, 'Cargá algún producto primero.');
+      return;
+    }
+    if (caja.subtotal < 0) {
+      toast(context, 'Lo que devuelve vale más que lo que lleva. Sumá productos o, para devolver la plata, anulá la venta original (F9).', error: true);
       return;
     }
     if (caja.discountNeedsOwner && caja.discountApproval == null) {
@@ -1498,6 +1523,7 @@ class _SellScreenState extends State<SellScreen> {
             ] else ...[
               const Text('Ticket', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
               const SizedBox(width: 8),
+              if (!caja.isShop)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(color: violetSoft, borderRadius: BorderRadius.circular(8)),
@@ -1542,6 +1568,35 @@ class _SellScreenState extends State<SellScreen> {
               Expanded(child: _tableAction('✂️', 'Dividir', 'Ctrl+D', caja.cart.isEmpty ? null : splitBill)),
               const SizedBox(width: 6),
               Expanded(child: _tableAction('↔', 'Mover', '', caja.cart.isEmpty ? null : moveTable)),
+            ]),
+          )
+        else if (caja.isShop)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+            child: Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: exchange,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: returning ? greenSoft : null,
+                    side: BorderSide(color: returning ? green : line, width: returning ? 2 : 1),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  icon: Icon(Icons.swap_horiz, color: returning ? const Color(0xFF0B6B45) : violet),
+                  label: Text(returning ? 'Elegí lo que devuelve…' : 'Cambio (F8)', style: TextStyle(fontWeight: FontWeight.w700, color: returning ? const Color(0xFF0B6B45) : ink)),
+                ),
+              ),
+              if (caja.feature('customers')) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: customerLookup,
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
+                    icon: const Icon(Icons.person_search_outlined, color: violet),
+                    label: const Text('Cliente (Ctrl+K)', style: TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ],
             ]),
           )
         else
@@ -1613,7 +1668,8 @@ class _SellScreenState extends State<SellScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(l.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                              Text(l.back ? '↩ Devuelve: ${l.name}' : l.name,
+                                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, color: l.back ? const Color(0xFF0B6B45) : null)),
                               if (l.modifiers.isNotEmpty) Text('+ ${l.modifiersText}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: violetDark, fontSize: 12)),
                               if (l.note.isNotEmpty)
                                 Text('✏️ ${l.note}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: orange, fontSize: 12, fontWeight: FontWeight.w600)),
@@ -1621,7 +1677,7 @@ class _SellScreenState extends State<SellScreen> {
                                   style: TextStyle(color: caja.table != null && !l.sent ? orange : muted, fontSize: 12, fontWeight: caja.table != null && !l.sent ? FontWeight.w700 : null)),
                             ]),
                           ),
-                          if (l.productId != null)
+                          if (l.productId != null && !caja.isShop)
                             IconButton(
                               tooltip: 'Aclaración (F5)',
                               visualDensity: VisualDensity.compact,
@@ -2305,7 +2361,20 @@ class _SellScreenState extends State<SellScreen> {
 
   Widget _shortcuts() {
     // supermercado: una sola fila con lo que se usa en la caja de un súper (las demás teclas siguen andando)
-    final items = caja.isKiosk
+    final items = caja.isShop
+        ? <(String, String, VoidCallback)>[
+            ('F2', 'Cobrar', charge),
+            ('F3', 'Buscar', () => searchFocus.requestFocus()),
+            ('F8', 'Cambio', exchange),
+            if (caja.feature('customers')) ('Ctrl+K', 'Cliente', customerLookup),
+            ('F7', 'Descuento', discount),
+            ('F11', 'En espera', holdOrResume),
+            ('F9', 'Ventas · reimprimir', sales),
+            ('Ctrl+E', 'Retiro', cashMovement),
+            ('F10', 'Cerrar caja', closeShift),
+            ('Supr', 'Quitar', () => lessOrRemove(0)),
+          ]
+        : caja.isKiosk
         ? <(String, String, VoidCallback)>[
             ('Enter', 'Efectivo justo', () => quickCharge('efectivo')),
             ('F2', 'Cobrar', charge),
@@ -2761,6 +2830,14 @@ class SaleDoneDialog extends StatelessWidget {
                 },
                 child: const Text('Imprimir ticket'),
               ),
+              if (caja.isShop)
+                TextButton(
+                  onPressed: () async {
+                    final err = await printTicket(caja, s, gift: true);
+                    if (context.mounted) toast(context, err ?? 'Ticket de regalo impreso (sin precios).', error: err != null);
+                  },
+                  child: const Text('🎁 Ticket de regalo'),
+                ),
               FilledButton(autofocus: true, onPressed: () => Navigator.pop(context), child: const Text('Nueva venta (Enter)')),
             ],
           );
@@ -3597,9 +3674,11 @@ class _SettingsDialogState extends State<SettingsDialog> {
 
 /// Las mismas opciones del menú online. Devuelve (opciones elegidas, aclaración, cantidad).
 class OptionsDialog extends StatefulWidget {
-  const OptionsDialog({super.key, required this.product, required this.groups});
+  const OptionsDialog({super.key, required this.product, required this.groups, this.shop = false, this.returning = false});
   final Map<String, dynamic> product;
   final List<Map<String, dynamic>> groups;
+  /// tiendas: talle y color (sin aclaraciones para la cocina); [returning]: es lo que el cliente devuelve en un cambio
+  final bool shop, returning;
   @override
   State<OptionsDialog> createState() => _OptionsDialogState();
 }
@@ -3643,6 +3722,13 @@ class _OptionsDialogState extends State<OptionsDialog> {
     });
   }
 
+  /// "M · Blanco": lo elegido, para el botón de tiendas.
+  String get _chosen => [
+        for (final g in widget.groups)
+          for (final o in opts(g))
+            if (picked[g['id']]?.contains(o['id']) == true) o['name'].toString()
+      ].join(' · ');
+
   double get extras => [
         for (final g in widget.groups)
           for (final o in opts(g))
@@ -3678,7 +3764,7 @@ class _OptionsDialogState extends State<OptionsDialog> {
       },
       child: AlertDialog(
         title: Row(children: [
-          Expanded(child: Text(widget.product['name'].toString())),
+          Expanded(child: Text(widget.returning ? 'Devuelve: ${widget.product['name']}' : widget.product['name'].toString())),
           Text(money((price + extras) * qty), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: violet)),
         ]),
         content: SizedBox(
@@ -3707,15 +3793,17 @@ class _OptionsDialogState extends State<OptionsDialog> {
                 ]),
                 const SizedBox(height: 16),
               ],
-              TextField(
-                controller: note,
-                maxLength: 120,
-                decoration: const InputDecoration(labelText: 'Aclaración para la cocina (opcional)', hintText: 'Sin cebolla, bien cocida…', counterText: ''),
-                onSubmitted: (_) => go(),
-              ),
-              const SizedBox(height: 6),
-              Wrap(spacing: 6, children: [for (final t in quickNotes) ActionChip(label: Text(t), onPressed: () => setState(() => note.text = _addNote(note.text, t)))]),
-              const SizedBox(height: 12),
+              if (!widget.shop) ...[
+                TextField(
+                  controller: note,
+                  maxLength: 120,
+                  decoration: const InputDecoration(labelText: 'Aclaración para la cocina (opcional)', hintText: 'Sin cebolla, bien cocida…', counterText: ''),
+                  onSubmitted: (_) => go(),
+                ),
+                const SizedBox(height: 6),
+                Wrap(spacing: 6, children: [for (final t in quickNotes) ActionChip(label: Text(t), onPressed: () => setState(() => note.text = _addNote(note.text, t)))]),
+                const SizedBox(height: 12),
+              ],
               Row(children: [
                 const Text('Cantidad', style: TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(width: 12),
@@ -3729,7 +3817,11 @@ class _OptionsDialogState extends State<OptionsDialog> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar (Esc)')),
-          FilledButton(onPressed: go, child: const Text('Agregar al ticket (Enter)')),
+          FilledButton(
+            onPressed: go,
+            style: widget.returning ? FilledButton.styleFrom(backgroundColor: green) : null,
+            child: Text(widget.shop ? '${widget.returning ? 'Devuelve' : 'Agregar'}${_chosen.isEmpty ? '' : ' $_chosen'} (Enter)' : 'Agregar al ticket (Enter)'),
+          ),
         ],
       ),
     );

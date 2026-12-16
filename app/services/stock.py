@@ -77,6 +77,11 @@ def take_for_pos(db: Session, store_id: int, items: list[dict]) -> None:
         pid, qty = it.get('product_id'), int(it.get('quantity') or 0)
         if not pid or qty < 1:
             continue
+        if it.get('return'):  # cambio: lo que devuelve vuelve al stock (y se saca si se anula la venta)
+            db.execute(update(Product).where(Product.id == pid, Product.store_id == store_id, Product.stock.is_not(None))
+                       .values(stock=Product.stock + qty).execution_options(synchronize_session=False))
+            it['stock_taken'] = -qty
+            continue
         p = db.get(Product, pid)
         if not p or p.store_id != store_id or p.stock is None:
             continue
@@ -92,7 +97,7 @@ def give_back_pos(db: Session, items: list[dict]) -> None:
     """Venta de la caja anulada: vuelve lo que desconto."""
     for it in items:
         n = int(it.get('stock_taken') or 0)
-        if n and it.get('product_id'):
-            db.execute(update(Product).where(Product.id == it['product_id'], Product.stock.is_not(None))
-                       .values(stock=Product.stock + n).execution_options(synchronize_session=False))
+        if n and it.get('product_id'):  # negativo: era un cambio, lo devuelto se vuelve a sacar (sin quedar en negativo)
+            cond = [Product.id == it['product_id'], Product.stock.is_not(None)] + ([Product.stock >= -n] if n < 0 else [])
+            db.execute(update(Product).where(*cond).values(stock=Product.stock + n).execution_options(synchronize_session=False))
             it['stock_taken'] = 0

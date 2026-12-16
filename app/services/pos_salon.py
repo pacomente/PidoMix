@@ -39,6 +39,7 @@ FORMATS = {
     'gastro': 'Gastronomía (restaurantes, rotiserías, bares): productos con foto, mesas, cocina y llamador',
     'super': 'Supermercado (supermercados, almacenes, despensas): escanear, multiplicar, vender por peso y avisos de stock',
     'kiosco': 'Kiosco (kioscos, maxikioscos, dietéticas): los 12 más vendidos en botones grandes y cobro en dos toques',
+    'tiendas': 'Tiendas (ropa, regalos, librerías, ferreterías): talle y color, cambios y ticket de regalo',
 }
 
 
@@ -435,7 +436,7 @@ def day_report(db: Session, store: Store, now: datetime | None = None) -> dict:
     for s in sales:
         for i in json.loads(s.items or '[]'):
             if i.get('product_id'):
-                top[i['product_id']] += int(i.get('quantity') or 0)
+                top[i['product_id']] += int(i.get('quantity') or 0) * (-1 if i.get('return') else 1)
     for pid, qty in db.execute(select(OrderItem.product_id, func.sum(OrderItem.quantity)).where(OrderItem.order_id.in_([o.id for o in orders] or [0]),
                                                                                               OrderItem.product_id.is_not(None)).group_by(OrderItem.product_id)):
         top[pid] += int(qty or 0)
