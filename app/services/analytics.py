@@ -21,11 +21,46 @@ DAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 AT_RISK_FROM, AT_RISK_TO = 30, 120  # dias sin pedir para "en riesgo"
 
 
-def customer_key(o: Order) -> str | None:
+def phone_key(raw: str | None) -> str | None:
+    """El mismo celular escrito de distintas formas da lo mismo: +54 9 291 412-3456, 0291 15 412-3456, 291 4123456 -> 2914123456."""
+    d = re.sub(r'\D', '', raw or '')
+    if d.startswith('00'):
+        d = d[2:]
+    if d.startswith('54') and len(d) >= 12:
+        d = d[2:]
+    if d.startswith('9') and len(d) == 11:  # el 9 de los celulares en formato internacional
+        d = d[1:]
+    if d.startswith('0'):
+        d = d[1:]
+    if len(d) == 12:  # característica + 15 + número (291 15 4123456): el 15 sobra
+        for n in (2, 3, 4):
+            if d[n:n + 2] == '15':
+                d = d[:n] + d[n + 2:]
+                break
+    d = d[-10:]
+    return d if len(d) >= 6 else None
+
+
+def customer_key(o: Order, aliases: dict | None = None) -> str | None:
+    """Un cliente = su cuenta; sin cuenta, su teléfono. Con [aliases] (de customer_aliases) un teléfono que alguna vez
+    pidió con cuenta cuenta como esa cuenta: la misma persona no aparece dos veces."""
     if o.account_id:
         return f'a{o.account_id}'
-    phone = re.sub(r'\D', '', (o.customer.phone if o.customer else '') or '')[-10:]
-    return f'p{phone}' if len(phone) >= 6 else None
+    phone = phone_key(o.customer.phone if o.customer else None)
+    if not phone:
+        return None
+    return (aliases or {}).get(phone) or f'p{phone}'
+
+
+def customer_aliases(orders) -> dict[str, str]:
+    """Teléfono -> cuenta, para los pedidos que se hicieron con cuenta (el mismo teléfono sin cuenta es la misma persona)."""
+    out = {}
+    for o in orders:
+        if o.account_id and o.customer:
+            ph = phone_key(o.customer.phone)
+            if ph:
+                out.setdefault(ph, f'a{o.account_id}')
+    return out
 
 
 def mask_email(email: str | None) -> str:
@@ -144,10 +179,11 @@ def build(db: Session, p: Period, city_id: int | None = None, now: datetime | No
         Order.status == OrderStatus.ENTREGADO, Order.created_at < p.end, *scope).order_by(Order.created_at)).unique().all()
     accounts = {a.id: a for a in db.scalars(select(ClientAccount).where(ClientAccount.id.in_({o.account_id for o in delivered if o.account_id}))).all()}
     people: dict[str, CustomerRow] = {}
+    aliases = customer_aliases(delivered)
     in_period, in_prev = defaultdict(int), set()
     stores: dict[int, StoreRow] = {}
     for o in delivered:
-        k = customer_key(o)
+        k = customer_key(o, aliases)
         if k:
             row = people.get(k)
             if not row:
@@ -199,7 +235,7 @@ def build(db: Session, p: Period, city_id: int | None = None, now: datetime | No
     # nuevos clientes por comercio (su primer pedido fue ahi)
     first_store = {}
     for o in delivered:
-        k = customer_key(o)
+        k = customer_key(o, aliases)
         if k and k not in first_store:
             first_store[k] = (o.store_id, o.created_at)
     for k, (sid, when) in first_store.items():

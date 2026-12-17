@@ -21,7 +21,7 @@
 .cm-locales{background:#FFF4E5;border:1px solid #FAD7A0}.cm-cupon{background:#E3F6EC;border:1px solid #B7E4CB}.cm-cancelados{background:#FEE4E2;border:1px solid #FBC9C4}
 @media (max-width:900px){.cm-grid{grid-template-columns:minmax(0,1fr)}.cm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#cm-map{height:380px}}
 </style>
-<p class="muted" style="margin-top:0">{{ city.name if city else 'Todas las ciudades' }} · de dónde piden con envío. Los pedidos se agrupan en cuadraditos de unas 3 cuadras: nunca se ve una casa ni un nombre, y los cuadraditos con menos de {{ min_cell }} pedidos no se muestran.</p>
+<p class="muted" style="margin-top:0">{{ city.name if city else 'Todas las ciudades' }} · de dónde piden con envío. Los pedidos se agrupan en cuadraditos de unas 3 cuadras y cada cuadradito cuenta personas, no pedidos: el que pide 50 veces es un cliente. Nunca se ve una casa ni un nombre, y los cuadraditos con menos de {{ min_cell }} clientes distintos no se muestran.</p>
 <form class="cm-filters" method="get">
   {% set rest = ('&rubro=' ~ rubro if rubro else '') ~ ('&comercio=' ~ comercio if comercio else '') ~ ('&horario=' ~ horario if horario else '') ~ ('&finde=1' if finde else '') %}
   {% for k, d in [('7d', '7 días'), ('30d', '30 días'), ('90d', '90 días')] %}<a class="btn small {{ '' if periodo == k else 'secondary' }}" href="?periodo={{ k }}{{ rest }}">{{ d }}</a>{% endfor %}
@@ -38,12 +38,12 @@
   <div><b>{{ (r.avg_km|string)|replace('.', ',') ~ ' km' if r.avg_km is not none else '—' }}</b><span>Distancia promedio al local</span></div>
 </div>
 <div class="cm-grid">
-  <div class="panel"><div class="panel-header"><h2>Dónde piden</h2><small class="muted">pedidos entregados · últimos {{ r.days }} días</small></div>
+  <div class="panel"><div class="panel-header"><h2>Dónde están los clientes</h2><small class="muted">clientes distintos con pedidos entregados · últimos {{ r.days }} días</small></div>
     <div class="panel-body">
       {% if r.cells %}<div id="cm-map" role="img" aria-label="Mapa de calor de los pedidos por zona"></div>
-      {% else %}<p class="muted">Todavía no hay zonas con {{ min_cell }} pedidos o más con estos filtros (solo cuentan los pedidos con envío en los que el cliente marcó su ubicación).</p>{% endif %}
+      {% else %}<p class="muted">Todavía no hay zonas con {{ min_cell }} clientes distintos o más con estos filtros (solo cuentan los pedidos con envío en los que el cliente marcó su ubicación).</p>{% endif %}
       <div class="cm-legend">Menos {% for c in ['#EDE4FF','#D9C8FB','#B794F6','#8B5CF6','#6C2BD9','#4F1AAE'] %}<i style="background:{{ c }}"></i>{% endfor %} Más
-        <span style="margin-left:12px">● Comercios</span>{% if r.hidden %}<span style="margin-left:auto">{{ r.hidden }} pedidos en zonas con menos de {{ min_cell }} no se muestran</span>{% endif %}</div>
+        <span style="margin-left:12px">● Comercios</span>{% if r.hidden %}<span style="margin-left:auto">{{ r.hidden }} pedidos en zonas con menos de {{ min_cell }} clientes no se muestran</span>{% endif %}</div>
     </div></div>
   <div class="panel"><div class="panel-header"><h2>Por zona de envío</h2></div>
     <div class="table-scroll"><table class="admin-table compact">
@@ -53,7 +53,7 @@
           <td class="num">{{ ars(z.ticket) }}</td><td class="num">{{ z.repeat_pct }} %</td><td class="num">{{ delta(z.change) }}</td></tr>
       {% else %}<tr class="empty-row"><td colspan="6">Sin pedidos con envío en este período.</td></tr>{% endfor %}</tbody>
     </table></div>
-    <p class="muted-small" style="padding:0 14px 12px">Las zonas son las de envío cargadas en Logística. "Vuelven": clientes que pidieron más de una vez en el período. "Cambio": pedidos contra el período anterior.</p>
+    <p class="muted-small" style="padding:0 14px 12px">Las zonas son las de envío cargadas en Logística. "Clientes": personas distintas (por cuenta o teléfono, aunque lo escriban distinto). "Vuelven": los que pidieron más de una vez en el período. "Cambio": pedidos contra el período anterior.</p>
   </div>
 </div>
 <div class="panel" style="margin-top:14px"><div class="panel-header"><h2>Oportunidades</h2><small class="muted">lo que conviene hacer según el mapa</small></div>
@@ -71,7 +71,7 @@
   L.tileLayer({{ tiles|tojson }},{maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(map);
   var layer=L.featureGroup().addTo(map);
   CELLS.forEach(function(c){ L.rectangle([[c.lat,c.lng],[c.lat2,c.lng2]],{stroke:false,fillColor:COLORS[Math.min(5,c.level)],fillOpacity:.72})
-    .bindTooltip(c.n+' pedidos').addTo(layer); });
+    .bindTooltip(c.n+(c.n===1?' cliente':' clientes')+' · '+c.orders+' pedidos').addTo(layer); });
   STORES.forEach(function(s){ L.circleMarker([s.lat,s.lng],{radius:6,color:'#1B1230',weight:2.5,fillColor:'#fff',fillOpacity:1}).bindTooltip(s.name).addTo(map); });
   if(FAR){ L.rectangle([[FAR.lat,FAR.lng],[FAR.lat2,FAR.lng2]],{color:'#D4A10A',weight:3,dashArray:'7 5',fill:false})
     .bindTooltip('Mucha demanda · local a '+String(FAR.km).replace('.',',')+' km',{permanent:true,direction:'top'}).addTo(map); }

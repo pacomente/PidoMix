@@ -2,7 +2,8 @@
 dónde hacer promociones y qué zona anda peor.
 
 Privacidad: nunca sale un punto exacto ni un nombre. Los pedidos se agrupan en cuadraditos de unas 3 cuadras
-(~300 m) y un cuadradito con menos de MIN_CELL pedidos no se muestra (no se puede deducir quién es).
+(~300 m) y cada cuadradito cuenta personas, no pedidos: el que pide 50 veces es un cliente. Un cuadradito con menos de
+MIN_CELL clientes distintos no se muestra (aunque tenga muchos pedidos), así no se puede deducir quién es.
 """
 import math
 from collections import Counter, defaultdict
@@ -13,10 +14,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from ..models import Order, OrderStatus, Store, StoreStatus
-from .analytics import customer_key
+from .analytics import customer_aliases, customer_key
 from .store_hours import to_local
 
-MIN_CELL = 3        # menos pedidos que esto en un cuadradito: no se muestra
+MIN_CELL = 3        # menos clientes distintos que esto en un cuadradito: no se muestra
 CELL_M = 300        # lado del cuadradito, en metros
 FAR_KM = 2.0        # "ningún local cerca": el local del rubro más cercano está más lejos que esto
 PERIODS = {'7d': 7, '30d': 30, '90d': 90}
@@ -56,7 +57,7 @@ class MapReport:
     avg_km: float | None = None
     top_zone: str | None = None
     top_zone_pct: int = 0
-    cells: list = field(default_factory=list)      # [{lat, lng, lat2, lng2, n, level}] solo los que tienen MIN_CELL o más
+    cells: list = field(default_factory=list)      # [{lat, lng, lat2, lng2, n (clientes), orders, level}] solo con MIN_CELL clientes o más
     hidden: int = 0                                # pedidos en cuadraditos chicos (no se muestran)
     zones: list = field(default_factory=list)
     stores: list = field(default_factory=list)
@@ -93,8 +94,12 @@ def build(db: Session, period: str = '30d', city_id: int | None = None, category
     done = [o for o in cur if o.status == OrderStatus.ENTREGADO]
     prev_done = [o for o in prev if o.status == OrderStatus.ENTREGADO]
     rep.orders, rep.prev_orders = len(done), len(prev_done)
-    rep.customers = len({k for k in map(customer_key, done) if k})
-    rep.prev_customers = len({k for k in map(customer_key, prev_done) if k})
+    aliases = customer_aliases(rows)  # el teléfono que alguna vez pidió con cuenta es esa cuenta
+
+    def key(o):
+        return customer_key(o, aliases)
+    rep.customers = len({k for k in map(key, done) if k})
+    rep.prev_customers = len({k for k in map(key, prev_done) if k})
     kms = [o.distance_km for o in done if o.distance_km]
     rep.avg_km = round(sum(kms) / len(kms), 1) if kms else None
 
@@ -102,14 +107,21 @@ def build(db: Session, period: str = '30d', city_id: int | None = None, category
     located = [o for o in done if o.lat is not None and o.lng is not None]
     if located:
         dlat, dlng = _steps(sum(o.lat for o in located) / len(located))
-        grid = Counter((math.floor(o.lat / dlat), math.floor(o.lng / dlng)) for o in located)
-        top = max(grid.values())
-        for (i, j), n in grid.items():
+        people, orders = defaultdict(set), Counter()
+        for o in located:
+            cell = (math.floor(o.lat / dlat), math.floor(o.lng / dlng))
+            orders[cell] += 1
+            k = key(o)
+            if k:  # sin cuenta ni teléfono no se sabe quién es: suma pedidos pero no personas
+                people[cell].add(k)
+        top = max((len(v) for v in people.values()), default=1) or 1
+        for (i, j), n_orders in orders.items():
+            n = len(people.get((i, j), ()))
             if n < MIN_CELL:
-                rep.hidden += n
+                rep.hidden += n_orders
                 continue
             rep.cells.append({'lat': round(i * dlat, 6), 'lng': round(j * dlng, 6), 'lat2': round((i + 1) * dlat, 6), 'lng2': round((j + 1) * dlng, 6),
-                              'n': n, 'level': min(5, int(n / top * 6))})
+                              'n': n, 'orders': n_orders, 'level': min(5, int(n / top * 6))})
 
     # ---- comercios (para el mapa y para "ningún local cerca") ----
     sq = select(Store).where(Store.lat.is_not(None), Store.lng.is_not(None), Store.status == StoreStatus.ACTIVA)
@@ -129,7 +141,7 @@ def build(db: Session, period: str = '30d', city_id: int | None = None, category
         prev_zone[o.zone_name or 'Sin zona'] += 1
     for name, os_ in by_zone.items():
         ok = [o for o in os_ if o.status == OrderStatus.ENTREGADO]
-        keys = [k for k in map(customer_key, ok) if k]
+        keys = [k for k in map(key, ok) if k]
         repeat = sum(1 for c in Counter(keys).values() if c > 1)
         rep.zones.append({'name': name, 'orders': len(ok), 'customers': len(set(keys)),
                           'ticket': (sum(float(o.total or 0) for o in ok) / len(ok)) if ok else 0,
@@ -149,7 +161,7 @@ def build(db: Session, period: str = '30d', city_id: int | None = None, category
             if near >= FAR_KM:
                 rep.far = {**c, 'km': round(near, 1)}
                 rep.opportunities.append({'kind': 'locales', 'title': 'Sumar locales en la zona marcada',
-                                          'text': f'Tiene {c["n"]} pedidos y el local más cercano está a {str(round(near, 1)).replace(".", ",")} km: '
+                                          'text': f'{c["n"]} clientes distintos ({c["orders"]} pedidos) y el local más cercano está a {str(round(near, 1)).replace(".", ",")} km: '
                                                   'envíos caros y lentos. Conviene buscar un comercio ahí.'})
                 break
     sized = [z for z in rep.zones if z['customers'] >= 10 and z['name'] != 'Sin zona']
