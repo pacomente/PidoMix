@@ -54,7 +54,7 @@
       {% call nav('/admin/orders', 'receipt', 'Pedidos') %}<span id="pending-badge" class="nav-badge" hidden>0</span>{% endcall %}
       {{ nav('/admin/comandas', 'bell', 'Modo comandas', False, ' target="_blank" rel="noopener" title="Pantalla para dejar abierta en la PC del local"') }}
       {% if is_super or platform().get('pos_enabled') or (user.store and user.store.pos_enabled) %}{{ nav('/admin/caja', 'receipt', 'Caja (punto de venta)') }}{% endif %}
-      {{ nav('/admin/mapa', 'map', 'Mapa en vivo') }}
+      {{ nav('/admin/mapa', 'map', 'Mapa en vivo', active=path.startswith('/admin/mapa') and not path.startswith('/admin/mapa-clientes')) }}
       {{ nav('/admin/repartidores', 'bike', 'Repartidores') }}
       {% if is_super %}{{ nav('/admin/logistica', 'grid', 'Logística') }}{{ nav('/admin/mandados', 'ticket', 'Mandados') }}{{ nav('/admin/finanzas/tablero', 'chart', 'Finanzas', path.startswith('/admin/finanzas')) }}{% endif %}
     </div>
@@ -97,6 +97,7 @@
       <h4>Números</h4>
       {{ nav('/admin/reports', 'chart', 'Reportes') }}
       {% if is_super %}{{ nav('/admin/analitica', 'grid', 'Analítica') }}{% endif %}
+      {% if is_super %}{{ nav('/admin/mapa-clientes', 'map', 'Mapa de clientes') }}{% endif %}
     </div>
     {% if is_super %}
     <div class="admin-nav-group">
