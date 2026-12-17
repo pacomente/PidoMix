@@ -66,6 +66,7 @@ def test_agrupa_sin_ubicaciones_sueltas(env):
     assert r.orders == 24 and r.prev_orders == 1 and r.customers == 13  # los 10 pedidos de la misma persona son 1 cliente
     assert sorted(c["n"] for c in r.cells) == [5, 6] and r.hidden == 11  # se cuentan personas: ni la casa sola ni el que pide 10 veces salen
     assert {c["orders"] for c in r.cells} == {5, 8}
+    assert max(r.cells, key=lambda c: c["level"])["orders"] == 8  # el color sale de los pedidos
     assert all(c["n"] >= customer_map.MIN_CELL for c in r.cells)
     zones = {z["name"]: z for z in r.zones}
     assert zones["Centro"]["orders"] == 8 and zones["Centro"]["customers"] == 6 and zones["Centro"]["cancel_pct"] == 11
