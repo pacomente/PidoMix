@@ -97,6 +97,40 @@ def text(store: Store, r: dict, monday_local: datetime, base: str) -> str:
     return '\n'.join(lines)
 
 
+def html(store: Store, r: dict, monday_local: datetime, base: str) -> str:
+    """El mismo resumen con el diseño de Trappi (lo que se ve en Gmail); el texto queda para los correos sin HTML."""
+    from . import email_layout as L
+    end = monday_local + timedelta(days=6)
+    vs = None if r['vs'] is None else L.chip(f'{"▲" if r["vs"] >= 0 else "▼"} {abs(r["vs"])} %', r['vs'] >= 0)
+    cancel = L.chip(f'{r["cancelled"]} cancel.', False) if r['cancelled'] else ''
+    body = L.paragraph(f'Así le fue a <b>{L.e(store.name)}</b> en Trappi del {monday_local:%d/%m} al {end:%d/%m}.')
+    body += L.stats([(money(r['sales']), 'Ventas', vs or ''), (str(r['delivered']), f'Entregados de {r["orders"]}', cancel),
+                     (money(r['avg_ticket']), 'Ticket promedio', '')])
+    if r['vs'] is not None:
+        body += f'<p style="margin:6px 0 0;font-family:{L.FONT};font-size:12px;color:{L.MUTED}">El % compara las ventas con la semana anterior.</p>'
+    if r['best_day']:
+        body += L.paragraph(f'📅 El día con más pedidos fue el <b>{L.e(r["best_day"])}</b>.', 15).replace('margin:0 0 12px', 'margin:16px 0 0')
+    if r['top']:
+        rows = ''.join(f'<tr><td style="padding:9px 0;border-bottom:1px solid {L.LINE};font-family:{L.FONT};font-size:15px;color:{L.INK}">'
+                       f'<b style="color:{L.VIOLET}">{i + 1}.</b>&nbsp; {L.e(n)}</td>'
+                       f'<td align="right" style="padding:9px 0;border-bottom:1px solid {L.LINE};font-family:{L.FONT};font-size:15px;color:{L.MUTED}">{q} vendidos</td></tr>'
+                       for i, (n, q) in enumerate(r['top']))
+        body += L.heading('Lo más vendido') + f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{rows}</table>'
+    if r['reviews']:
+        body += L.heading('Reseñas') + L.paragraph(f'{r["reviews"]} nuevas · promedio <b>{str(r["rating"]).replace(".", ",")} ★</b>', 15)
+        if r['bad_reviews']:
+            body += L.notice(f'Tenés <b>{r["bad_reviews"]}</b> con 1 o 2 estrellas sin responder. Contestarlas rápido ayuda a que el cliente vuelva: '
+                             f'<a href="{L.e(base)}/admin/reviews?filter=negativas" style="color:#B45309;font-weight:700">responder ahora</a>.')
+    if r['whatsapp']:
+        w = r['whatsapp']
+        body += L.heading('WhatsApp con agente') + L.paragraph(f'{w["chats"]} charlas y <b>{w["orders"]} pedidos</b> ({L.e(money(w["sales"]))}).', 15)
+    body += L.button('Ver todo en mi panel', f'{base}/admin')
+    footer = (f'Te llega porque sos dueño de {L.e(store.name)} en Trappi. '
+              f'<a href="{L.e(base)}/resumen-semanal/baja?t={unsubscribe_token(store.id)}" style="color:{L.MUTED}">No recibir más este resumen</a>.')
+    return L.page(title=f'Tu semana: {money(r["sales"])} en ventas', preheader=f'{r["delivered"]} pedidos entregados y lo más vendido de la semana.',
+                  kicker=f'Resumen semanal · {store.name}', body=body, footer=footer)
+
+
 def run(db: Session, now_local: datetime, base: str | None = None) -> int:
     """Manda los resumenes que falten de la semana pasada. Devuelve cuantos mails salieron."""
     if now_local.weekday() != 0 or now_local.hour < SEND_HOUR or not email.configured():
@@ -117,10 +151,11 @@ def run(db: Session, now_local: datetime, base: str | None = None) -> int:
             continue  # semana sin pedidos: no se manda nada
         owners = db.scalars(select(User.email).where(User.store_id == sid, User.role == Role.STORE_ADMIN, User.active.is_(True))).all()
         body = text(store, r, last_monday, base)
+        page = html(store, r, last_monday, base)
         subject = f'Tu semana en Trappi: {money(r["sales"])} en ventas' + (f' ({"+" if r["vs"] >= 0 else ""}{r["vs"]}%)' if r['vs'] is not None else '')
         for to in owners:
             try:
-                email.send(to, subject, body)
+                email.send(to, subject, body, page)
                 sent += 1
             except Exception:
                 log.exception('resumen semanal a %s', sid)

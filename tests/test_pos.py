@@ -346,3 +346,44 @@ def test_formato_supermercado_con_peso_y_ganancia_del_market(env):
     assert linked(client())["format"] == "kiosco"
     a.post(f"/admin/caja/funciones?store={sid}", data={"csrf_token": tok, "format": "gastro"})
     assert linked(client())["format"] == "gastro"
+
+
+def test_tiendas_cambio_resta_y_devuelve_el_stock(env):
+    """Formato tiendas: en un cambio, lo que el cliente devuelve resta del ticket y vuelve al stock (y se saca si se anula).
+    No se puede devolver más de lo que lleva: para devolver plata se anula la venta original."""
+    from app.db import SessionLocal
+    from app.models import Product, Store
+    setting(pos_enabled=True, pos_commission_percent=0, pos_monthly_fee=0)
+    with SessionLocal() as db:
+        store = db.query(Store).filter_by(slug="burger-mix").one()
+        remera = Product(store_id=store.id, name="Remera básica", price=Decimal("14900"), stock=5)
+        buzo = Product(store_id=store.id, name="Buzo canguro", price=Decimal("29900"), stock=2)
+        db.add_all([remera, buzo]); db.commit()
+        sid, rid, bid = store.id, remera.id, buzo.id
+    a = client()
+    assert a.post("/admin/login", data=ADMIN, follow_redirects=False).status_code == 303
+    tok = re.search(r'name="csrf_token" value="([^"]+)"', a.get(f"/admin/caja?store={sid}").text).group(1)
+    a.post(f"/admin/caja/funciones?store={sid}", data={"csrf_token": tok, "format": "tiendas"})
+    c = client()
+    me = linked(c)
+    assert me["format"] == "tiendas"
+    dev = {"Authorization": "Bearer " + me["token"]}
+    cashier = next(x["id"] for x in me["cashiers"] if x["name"] == "Sofi")
+    owner = c.post("/api/pos/v1/cashiers/login", headers=dev, json={"cashier_id": next(x["id"] for x in me["cashiers"] if x["is_owner"]), "pin": "9999"}).json()["token"]
+    base = {"cashier_id": cashier, "payment_method": "efectivo", "sold_at": "2026-10-14T18:00:00Z"}
+    # devuelve un buzo ($29.900) y lleva dos remeras ($29.800): no alcanza, se anula la venta original
+    bad = c.post("/api/pos/v1/sales", headers=dev, json={"sales": [{**base, "client_uuid": str(uuid.uuid4()), "items": [
+        {"product_id": rid, "quantity": 2}, {"product_id": bid, "quantity": 1, "return": True}]}]}).json()["results"][0]
+    assert not bad["ok"] and "anulá la venta original" in bad["error"]
+    r = c.post("/api/pos/v1/sales", headers=dev, json={"sales": [{**base, "client_uuid": str(uuid.uuid4()), "items": [
+        {"product_id": rid, "quantity": 3}, {"product_id": bid, "quantity": 1, "return": True}]}]}).json()["results"][0]
+    assert r["ok"] and r["total"] == 14900 * 3 - 29900
+    back = [i for i in r["items"] if i.get("return")][0]
+    assert back["total"] == -29900 and back["quantity"] == 1
+    with SessionLocal() as db:
+        assert db.get(Product, rid).stock == 2 and db.get(Product, bid).stock == 3
+    # anular el cambio: las remeras vuelven y el buzo devuelto se vuelve a sacar
+    assert c.post(f"/api/pos/v1/sales/{r['id']}/void", headers={**dev, "X-Cashier": owner}).json()["voided"]
+    with SessionLocal() as db:
+        assert db.get(Product, rid).stock == 5 and db.get(Product, bid).stock == 2
+    a.post(f"/admin/caja/funciones?store={sid}", data={"csrf_token": tok, "format": "gastro"})

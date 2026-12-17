@@ -39,8 +39,9 @@ const services = {'aca': 'Para comer acá', 'llevar': 'Para llevar'};
 /// Ticket para impresora térmica (58 u 80 mm) con el QR de Puntos Trappi.
 /// [extraMarginMm]: márgenes de más para impresoras que igual cortan (Configuración → Márgenes).
 /// [minSideMargin]: el borde que la impresora dice que no imprime (si es más grande que el nuestro, manda ese).
+/// [gift]: ticket de regalo (tiendas): sin precios ni pagos, para que el que recibe el regalo pueda cambiarlo.
 Future<TicketPdf> ticketPdf(Map<String, dynamic> store, Map<String, dynamic> sale,
-    {int paper = 80, int extraMarginMm = 0, double minSideMargin = 0}) async {
+    {int paper = 80, int extraMarginMm = 0, double minSideMargin = 0, bool gift = false}) async {
   final doc = pw.Document(title: 'Ticket Trappi');
   final format = _format(paper, extraMarginMm, minSideMargin);
   final small = pw.TextStyle(fontSize: paper == 58 ? 7 : 8);
@@ -74,6 +75,7 @@ Future<TicketPdf> ticketPdf(Map<String, dynamic> store, Map<String, dynamic> sal
       if ((store['phone'] ?? '').toString().isNotEmpty) pw.Text('Tel. ${store['phone']}', style: small, textAlign: pw.TextAlign.center),
       pw.SizedBox(height: 4),
       if (pre) pw.Text('PRE-CUENTA', style: bold, textAlign: pw.TextAlign.center),
+      if (gift) pw.Text('TICKET DE REGALO', style: bold, textAlign: pw.TextAlign.center),
       if ((sale['table_name'] ?? '').toString().isNotEmpty) pw.Text(sale['table_name'].toString(), style: bold, textAlign: pw.TextAlign.center),
       pw.Text('${two(when.day)}/${two(when.month)}/${when.year} ${two(when.hour)}:${two(when.minute)}'
           '${sale['number'] != null ? '   Venta #${sale['number']}' : ''}', style: small, textAlign: pw.TextAlign.center),
@@ -85,20 +87,23 @@ Future<TicketPdf> ticketPdf(Map<String, dynamic> store, Map<String, dynamic> sal
       ],
       if (services[sale['service']] != null) pw.Text(services[sale['service']]!, style: normal, textAlign: pw.TextAlign.center),
       pw.Divider(thickness: 0.5),
-      for (final l in lines)
+      for (final l in lines.where((l) => !gift || (l['total'] as num) >= 0))
         pw.Padding(
           padding: const pw.EdgeInsets.symmetric(vertical: 1),
           child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
             pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
               pw.Expanded(child: pw.Text('${l['quantity']} x ${l['name']}', style: normal)),
-              pw.SizedBox(width: 4),
-              pw.Text(money((l['total'] as num)), style: normal, softWrap: false),
+              if (!gift) ...[pw.SizedBox(width: 4), pw.Text(money((l['total'] as num)), style: normal, softWrap: false)],
             ]),
             if ((l['modifiers_text'] ?? '').toString().isNotEmpty) pw.Text('   + ${l['modifiers_text']}', style: small),
             if ((l['note'] ?? '').toString().isNotEmpty) pw.Text('   * ${l['note']}', style: small),
           ]),
         ),
       pw.Divider(thickness: 0.5),
+      if (gift) ...[
+        pw.Text('Para cambiarlo, traé este ticket.', style: normal, textAlign: pw.TextAlign.center),
+        pw.Text('Cambios dentro de los 30 días, con la etiqueta puesta.', style: small, textAlign: pw.TextAlign.center),
+      ] else ...[
       if (discount > 0 || pointsOff > 0 || promoOff > 0) _row('Subtotal', money((sale['subtotal'] as num?) ?? total + discount + pointsOff + promoOff), normal),
       for (final p in promos) _row('Promo ${p['name']}', '-${money((p['amount'] as num))}', normal),
       if (discount > 0) _row('Descuento', '-${money(discount)}', normal),
@@ -133,7 +138,8 @@ Future<TicketPdf> ticketPdf(Map<String, dynamic> store, Map<String, dynamic> sal
         pw.SizedBox(height: 6),
         pw.Text('Venta guardada sin internet. Pedí el QR de tus Puntos Trappi en caja.', style: small, textAlign: pw.TextAlign.center),
       ],
-      if (appPromo != null && !pre && (appPromo['url'] ?? '').toString().isNotEmpty) ...[
+      ],
+      if (appPromo != null && !pre && !gift && (appPromo['url'] ?? '').toString().isNotEmpty) ...[
         pw.SizedBox(height: 8),
         pw.Container(
           padding: const pw.EdgeInsets.all(5),
@@ -265,11 +271,11 @@ String _method(Object? m) => switch (m) {
     };
 
 /// Imprime directo en la impresora elegida (sin diálogo). Devuelve un error legible o null.
-Future<String?> printTicket(Caja caja, Map<String, dynamic> sale) {
+Future<String?> printTicket(Caja caja, Map<String, dynamic> sale, {bool gift = false}) {
   final paper = (caja.local.config['paper'] as int?) ?? 80;
   final extra = (caja.local.config['margin_extra'] as int?) ?? 0;
   return _print(caja, (caja.local.config['printer'] as Map?)?.cast<String, dynamic>(), paper,
-      (minSide) => ticketPdf(caja.store, sale, paper: paper, extraMarginMm: extra, minSideMargin: minSide));
+      (minSide) => ticketPdf(caja.store, sale, paper: paper, extraMarginMm: extra, minSideMargin: minSide, gift: gift));
 }
 
 /// La comanda va a la impresora de la cocina (si se eligió una) o a la de tickets.

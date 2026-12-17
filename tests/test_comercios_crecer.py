@@ -152,6 +152,10 @@ def test_resumen_semanal_por_mail(env):
         m = outbox[-1]
         assert m["to"] == OWNER["email"] and m["subject"].startswith("Tu semana en Trappi:")
         assert "Hamburguesa Clásica (4)" in m["text"] and "1 o 2 estrellas sin responder" in m["text"] and "/resumen-semanal/baja?t=" in m["text"]
+        # la versión con diseño (lo que se ve en Gmail): los números, lo más vendido, la baja y nada sin escapar
+        h = m["html"]
+        assert h and "Resumen semanal" in h and "Hamburguesa Clásica" in h and "4 vendidos" in h and "/resumen-semanal/baja?t=" in h
+        assert "responder ahora" in h and "<script" not in h
         link = m["text"].split("/resumen-semanal/baja?t=")[1].split()[0]
         assert "no va a recibir más el resumen semanal" in client().get(f"/resumen-semanal/baja?t={link}").text
         assert client().get("/resumen-semanal/baja?t=falso").status_code == 404

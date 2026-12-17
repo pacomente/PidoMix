@@ -15,8 +15,10 @@ enum Stage { loading, link, cashier, openShift, sell }
 /// [note]: aclaración para la cocina ("sin cebolla").
 /// [sent]: en una mesa, ya se mandó a la cocina (sacarla la autoriza el dueño).
 class Line {
-  Line({this.productId, required this.name, required this.unitPrice, this.quantity = 1, List<Map<String, dynamic>>? modifiers, this.note = '', this.sent = false, this.grams})
+  Line({this.productId, required this.name, required this.unitPrice, this.quantity = 1, List<Map<String, dynamic>>? modifiers, this.note = '', this.sent = false, this.grams, this.back = false})
       : modifiers = modifiers ?? [];
+  /// tiendas: lo que el cliente devuelve en un cambio (resta del ticket y vuelve al stock)
+  final bool back;
   bool sent;
   /// por peso (supermercado): [unitPrice] es el precio por kg y esto los gramos de la balanza
   final int? grams;
@@ -28,12 +30,12 @@ class Line {
   int quantity;
   double get extras => modifiers.fold(0.0, (a, m) => a + ((m['price'] as num?) ?? 0).toDouble());
   double get unit => grams != null ? (unitPrice * grams! / 1000 * 100).round() / 100 : unitPrice + extras;
-  double get total => unit * quantity;
+  double get total => unit * quantity * (back ? -1 : 1);
   String get modifiersText => modifiers.map((m) => m['name']).join(', ');
 
   /// Mismo producto, mismas opciones y misma aclaración: se suma a la línea en vez de agregar otra.
   bool sameAs(int? id, List<Map<String, dynamic>> mods, String n) =>
-      grams == null && productId == id && n == note && ({for (final m in modifiers) m['id']}.containsAll({for (final m in mods) m['id']})) && modifiers.length == mods.length;
+      !back && grams == null && productId == id && n == note && ({for (final m in modifiers) m['id']}.containsAll({for (final m in mods) m['id']})) && modifiers.length == mods.length;
 
   Map<String, dynamic> toJson() => {
         if (productId != null) 'product_id': productId,
@@ -41,14 +43,15 @@ class Line {
         if (productId == null) 'unit_price': unitPrice,
         'quantity': quantity,
         'grams': ?grams,
+        if (back) 'return': true,
         if (modifiers.isNotEmpty) 'modifiers': [for (final m in modifiers) m['id']],
         if (note.isNotEmpty) 'note': note,
       };
 
   /// Para guardar el ticket en espera en la compu y volver a armarlo.
   Map<String, dynamic> toLocal() =>
-      {'product_id': productId, 'name': name, 'unit_price': unitPrice, 'quantity': quantity, 'modifiers': modifiers, 'note': note, 'sent': sent, 'grams': grams};
-  Line copy(int qty) => Line(productId: productId, name: name, unitPrice: unitPrice, quantity: qty, modifiers: [...modifiers], note: note, sent: sent, grams: grams);
+      {'product_id': productId, 'name': name, 'unit_price': unitPrice, 'quantity': quantity, 'modifiers': modifiers, 'note': note, 'sent': sent, 'grams': grams, 'back': back};
+  Line copy(int qty) => Line(productId: productId, name: name, unitPrice: unitPrice, quantity: qty, modifiers: [...modifiers], note: note, sent: sent, grams: grams, back: back);
   static Line fromLocal(Map m) => Line(
         productId: m['product_id'] as int?,
         name: m['name'].toString(),
@@ -58,11 +61,12 @@ class Line {
         note: (m['note'] ?? '').toString(),
         sent: m['sent'] == true,
         grams: (m['grams'] as num?)?.toInt(),
+        back: m['back'] == true,
       );
 
   /// Como sale en el ticket y en la comanda.
   Map<String, dynamic> preview() => {
-        'name': grams != null ? '$name · ${weightLabel(grams!)}' : name,
+        'name': back ? 'Cambio: devuelve $name' : (grams != null ? '$name · ${weightLabel(grams!)}' : name),
         'quantity': quantity,
         'unit_price': unit,
         'total': total,
@@ -136,7 +140,8 @@ class Caja extends ChangeNotifier {
   double get subtotal => cart.fold(0.0, (a, l) => a + l.total);
 
   /// Promos del mostrador que aplican a estas líneas ahora (el servidor las vuelve a calcular con la hora de la venta).
-  List<AppliedPromo> promosFor(List<Line> lines) {
+  List<AppliedPromo> promosFor(List<Line> all) {
+    final lines = all.where((l) => !l.back).toList(); // lo devuelto en un cambio no entra en las promos
     final promos = ((local.catalog['promos'] as List?) ?? []).cast<Map>().map((m) => m.cast<String, dynamic>()).toList();
     if (promos.isEmpty) return [];
     final section = {for (final p in products) p['id']: p['section_id'] as int?};
@@ -199,6 +204,9 @@ class Caja extends ChangeNotifier {
   }
 
   bool get isKiosk => me['format'] == 'kiosco';
+
+  /// Tiendas (ropa, regalos): talle y color, cambios y ticket de regalo.
+  bool get isShop => me['format'] == 'tiendas';
 
   /// Cuántas unidades de ese producto hay en el ticket (para el número del botón).
   int inCart(int productId) => cart.where((l) => l.productId == productId).fold<int>(0, (a, l) => a + l.quantity);
@@ -447,10 +455,16 @@ class Caja extends ChangeNotifier {
 
   // ---------- ticket ----------
 
-  void addProduct(Map<String, dynamic> p, {List<Map<String, dynamic>> modifiers = const [], String note = '', int quantity = 1, int? grams}) {
+  void addProduct(Map<String, dynamic> p, {List<Map<String, dynamic>> modifiers = const [], String note = '', int quantity = 1, int? grams, bool back = false}) {
     if (locked) return;
     final id = p['id'] as int;
     final n = note.trim();
+    if (back) {
+      cart.add(Line(productId: id, name: p['name'] as String, unitPrice: (p['price'] as num).toDouble(), quantity: quantity.clamp(1, 999), modifiers: [...modifiers], back: true));
+      selected = cart.length - 1;
+      notifyListeners();
+      return;
+    }
     if (grams != null) {
       // por peso: cada pesada es su propia línea
       cart.add(Line(productId: id, name: p['name'] as String, unitPrice: (p['price'] as num).toDouble(), grams: grams.clamp(1, 50000)));

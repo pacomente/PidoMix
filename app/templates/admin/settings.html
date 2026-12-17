@@ -51,6 +51,20 @@
     {% endif %}
     <form method="post" action="/admin/settings/email-test#email-test">{{ csrf_input() }}<button class="btn secondary">Mandarme un email de prueba</button></form>
   </div></div>
+<div class="panel" id="push-test" style="margin-top:24px"><div class="panel-header"><h2>Probar notificaciones de la app de clientes</h2></div>
+  <div class="panel-body">
+    <p class="muted-small" style="margin:0 0 12px">Revisa la cuenta de Firebase, cuántos pedidos de la app dejaron su teléfono y valida los últimos teléfonos sin que les suene nada. Si ponés un número de pedido (por ejemplo uno tuyo hecho con la app), le manda un aviso de prueba de verdad.</p>
+    {% if push_test %}
+    <p><span class="pill pill-{{ 'good' if push_test.ok else 'bad' }}">{{ 'Funciona' if push_test.ok else 'No anda' }}</span>
+      <small class="muted">{{ push_test.project or 'sin Firebase' }} · últimos 30 días: {{ push_test.with_phone }} de {{ push_test.app_orders }} pedidos de la app con teléfono</small></p>
+    <p style="margin:6px 0"><code style="white-space:pre-wrap;word-break:break-word">{{ push_test.detail }}</code></p>
+    {% if push_test.test %}<p style="margin:6px 0"><span class="pill pill-{{ 'good' if push_test.test.ok else 'bad' }}">Prueba</span> {{ push_test.test.detail }}</p>{% endif %}
+    {% if push_test.hint %}<p class="muted-small" style="margin:6px 0 12px"><b>Qué revisar:</b> {{ push_test.hint }}</p>{% endif %}
+    {% endif %}
+    <form method="post" action="/admin/settings/push-test#push-test" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">{{ csrf_input() }}
+      <input name="order" inputmode="numeric" placeholder="N.º de pedido (opcional)" style="max-width:220px">
+      <button class="btn secondary">Revisar notificaciones</button></form>
+  </div></div>
 <div class="panel" id="ai-test" style="margin-top:24px"><div class="panel-header"><h2>Probar Trappi AI</h2></div>
   <div class="panel-body">
     <p class="muted-small" style="margin:0 0 12px">Manda una pregunta corta al modelo configurado en Render y, si contesta, una charla de prueba con las herramientas de Trappi. Muestra qué contestó o por qué falló.</p>

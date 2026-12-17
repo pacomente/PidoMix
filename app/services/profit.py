@@ -345,7 +345,7 @@ def _market_caja(db: Session, s: 'Summary', sales: list) -> None:
                 if it.get('product_id'):
                     s.market_missing_cost += 1
                 continue
-            cogs += Decimal(str(unit)) * int(it.get('quantity') or 1)
+            cogs += Decimal(str(unit)) * int(it.get('quantity') or 1) * (-1 if it.get('return') else 1)  # cambio: la mercadería vuelve
         goods = Decimal(sale.total) - Decimal(sale.commission or 0) - cogs.quantize(Decimal('0.01'))
         s.market_caja_sales += 1
         s.market_caja_gmv += Decimal(sale.total)

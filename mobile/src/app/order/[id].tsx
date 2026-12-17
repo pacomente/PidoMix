@@ -4,7 +4,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Image, Linking, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Linking, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Grad, Ill } from '@/components/kit';
@@ -95,7 +96,7 @@ export default function OrderScreen() {
       {!!o.delivery_issue && (
         <View style={[st.card, { backgroundColor: colors.badSoft, borderColor: colors.badSoft }]}>
           <Text style={{ color: colors.bad, fontWeight: '700' }}>{o.delivery_issue}.</Text>
-          {!!o.proof_photo && <Image source={{ uri: API_URL + o.proof_photo }} style={{ width: '100%', height: 200, borderRadius: radius.sm, marginTop: 8 }} resizeMode="cover" accessibilityLabel="Foto de prueba del repartidor" />}
+          {!!o.proof_photo && <Image source={{ uri: API_URL + o.proof_photo }} style={{ width: '100%', height: 200, borderRadius: radius.sm, marginTop: 8 }} contentFit="cover" accessibilityLabel="Foto de prueba del repartidor" />}
         </View>
       )}
       {cancelled && <View style={[st.card, { backgroundColor: colors.badSoft, borderColor: colors.badSoft }]}><Text style={{ color: colors.bad, fontWeight: '700' }}>{o.delivery_issue ? 'Cancelamos este pedido porque no se pudo entregar.'
@@ -643,7 +644,7 @@ function ClaimCard({ claim, orderId, token, onDone }: { claim: OrderClaim; order
       <TextInput value={text} onChangeText={setText} placeholder="Contanos en pocas palabras (por ejemplo: faltaron las papas)" placeholderTextColor={colors.muted} multiline maxLength={1000} style={st.input} />
       {photo ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-          <Image source={{ uri: photo }} style={{ width: 72, height: 72, borderRadius: radius.sm }} accessibilityLabel="Foto del reclamo" />
+          <Image source={{ uri: photo }} style={{ width: 72, height: 72, borderRadius: radius.sm }} contentFit="cover" accessibilityLabel="Foto del reclamo" />
           <Pressable onPress={() => setPhoto(null)} hitSlop={8}><Text style={{ color: colors.bad, fontWeight: '700' }}>Sacar la foto</Text></Pressable>
         </View>
       ) : <Button title="📷 Agregar una foto (opcional)" variant="ghost" onPress={takePhoto} style={{ marginBottom: 10 }} />}

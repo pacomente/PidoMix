@@ -1618,6 +1618,21 @@ def settings_email_test(request: Request, db: Session = Depends(get_db)):
                          email_test=email_service.diagnose(u.email))
 
 
+@router.post('/settings/push-test', response_class=HTMLResponse)
+async def settings_push_test(request: Request, db: Session = Depends(get_db)):
+    """Prueba las notificaciones de la app de clientes: Firebase, teléfonos registrados y, si se pone un pedido, un aviso de verdad."""
+    u = guard(request, db)
+    if isinstance(u, RedirectResponse): return u
+    if u.role != Role.SUPERADMIN: return RedirectResponse('/admin', 303)
+    from ..services import push
+    f = await request.form()
+    order_id = form_int(str(f.get('order') or '').strip().lstrip('#'))
+    result = push.diagnose(db, order_id)
+    audit.log(db, 'push.test', 'order' if order_id else 'platform', order_id, user=u, ip=client_ip(request))
+    db.commit()
+    return settings_form(request, db, u, platform_settings.GENERAL_SECTIONS, '/admin/settings', 'Configuración de la plataforma', push_test=result)
+
+
 @router.get('/coupons', response_class=HTMLResponse)
 def coupons(request: Request, db: Session = Depends(get_db)):
     u = guard(request, db)
