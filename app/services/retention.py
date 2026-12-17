@@ -241,6 +241,27 @@ def account_from_token(token: str) -> int | None:
         return None
 
 
+def reminder_html(acct, r: dict, v, link: str, off: str) -> str:
+    """El recordatorio con el diseño de Trappi: si hay descuento, el monto grande como un cupón."""
+    from . import email_layout as L
+    name = f', {acct.first_name}' if acct.first_name else ''
+    body = L.paragraph(L.e(r['text']))
+    if v:
+        mins = f'en pedidos desde {fmt(v.min_order)}' if v.min_order else 'en tu próximo pedido'
+        body += (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 4px"><tr>'
+                 f'<td style="border:2px dashed {L.VIOLET};border-radius:16px;padding:18px 20px;background:#F1EAFE">'
+                 f'<div style="font-family:{L.FONT};font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{L.VIOLET}">Tu descuento</div>'
+                 f'<div style="font-family:{L.FONT};font-size:40px;font-weight:800;color:{L.INK};line-height:1.15">{L.e(fmt(v.amount))}</div>'
+                 f'<div style="font-family:{L.FONT};font-size:15px;color:{L.INK}">{L.e(mins)}. Se descuenta solo al pagar con tu cuenta, sin código.</div>'
+                 f'<div style="font-family:{L.FONT};font-size:13px;color:{L.MUTED};margin-top:6px">Vence el {to_local(v.expires_at).strftime("%d/%m")}.</div>'
+                 f'</td></tr></table>')
+    body += L.button(f'Pedir en {r["store_name"]}', link)
+    footer = f'Te escribimos porque aceptaste recibir novedades de Trappi. <a href="{L.e(off)}" style="color:{L.MUTED}">No recibir más</a>.'
+    title = f'Te guardamos un descuento{name}' if v else f'¿Pedimos de nuevo{name}?'
+    pre = f'{fmt(v.amount)} de descuento en tu próximo pedido.' if v else f'Tu pedido de {r["store_name"]} está a un toque.'
+    return L.page(title=title, preheader=pre, kicker='Novedades de Trappi', body=body, footer=footer)
+
+
 @dataclass
 class RunResult:
     candidates: int = 0
@@ -280,7 +301,8 @@ def run(db: Session, base_url: str, now: datetime | None = None, send: bool = Tr
                 f'Te escribimos porque aceptaste recibir novedades de Trappi. Para no recibir más: {off}')
         if acct.email and email.configured():
             try:
-                email.send(acct.email, '¿Pedimos de nuevo?' if not v else f'Tenés {fmt(v.amount)} de descuento en Trappi', text)
+                email.send(acct.email, '¿Pedimos de nuevo?' if not v else f'Tenés {fmt(v.amount)} de descuento en Trappi', text,
+                           reminder_html(acct, r, v, link, off))
                 res.emails += 1
             except email.EmailError:
                 pass

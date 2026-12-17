@@ -250,3 +250,85 @@ def notify_ride_offer(courier, ride, seconds: int) -> bool:
     title = f'Nuevo viaje · ${int(ride.price):,}'.replace(',', '.')
     text = f'Buscar en {ride.origin_address or "la ubicación del pasajero"}. Tenés {seconds} segundos para aceptar.'
     return _send_offer(courier, seconds, title, text, f'viaje-{ride.id}', '#2563EB', {'kind': 'ride_offer', 'ride_id': ride.id})
+
+
+# ---------- diagnóstico para el panel ----------
+
+def _probe(info: dict, token: str, payload: dict, dry: bool) -> str:
+    """'ok', 'dead' (app desinstalada o token vencido) o el error de Firebase. dry: Firebase lo valida sin mostrarlo en el teléfono."""
+    url = f"https://fcm.googleapis.com/v1/projects/{info['project_id']}/messages:send"
+    body = {**payload, 'validate_only': True} if dry else payload
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Authorization': f'Bearer {_access_token(info)}', 'Content-Type': 'application/json'})
+    try:
+        urllib.request.urlopen(req, timeout=10).close()
+        return 'ok'
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode(errors='ignore')
+        if exc.code == 404 or 'UNREGISTERED' in detail or ('INVALID_ARGUMENT' in detail and 'registration token' in detail):
+            return 'dead'
+        return f'HTTP {exc.code}: {detail[:200]}'
+
+
+def diagnose(db: Session, order_id: int | None = None, now=None) -> dict:
+    """¿Llegan las notificaciones de la app de clientes? Revisa la cuenta de Firebase, cuántos pedidos de la app dejaron su
+    teléfono y valida (sin que suene nada) los últimos teléfonos. Con order_id manda una prueba de verdad a ese pedido."""
+    from datetime import datetime, timedelta
+    from sqlalchemy import func
+    now = now or datetime.utcnow()
+    since = now - timedelta(days=30)
+    app_orders = db.scalar(select(func.count(Order.id)).where(Order.created_at >= since, Order.origin == 'app')) or 0
+    with_phone = db.scalar(select(func.count(func.distinct(PushToken.order_id))).join(Order, Order.id == PushToken.order_id)
+                           .where(Order.created_at >= since, Order.origin == 'app')) or 0
+    out = {'ok': False, 'app_orders': app_orders, 'with_phone': with_phone, 'checked': 0, 'valid': 0, 'dead': 0, 'errors': [], 'test': None,
+           'project': None, 'detail': '', 'hint': ''}
+    info = _service_account()
+    if not info:
+        out['detail'] = 'Falta FIREBASE_SERVICE_ACCOUNT en Render: sin eso no sale ninguna notificación.'
+        out['hint'] = 'Firebase → Configuración del proyecto → Cuentas de servicio → Generar nueva clave privada, y pegá el JSON entero en Render.'
+        return out
+    out['project'] = info['project_id']
+    try:
+        _access_token(info)
+    except Exception as exc:  # la clave privada o el email de la cuenta de servicio no sirven
+        out['detail'] = f'Google no aceptó la cuenta de servicio: {type(exc).__name__}.'
+        out['hint'] = 'Generá una clave nueva en Firebase (Cuentas de servicio) y reemplazá FIREBASE_SERVICE_ACCOUNT en Render.'
+        return out
+    tokens = []
+    for t, in db.execute(select(PushToken.token).where(PushToken.created_at >= since).order_by(PushToken.created_at.desc()).limit(60)):
+        if t not in tokens:
+            tokens.append(t)
+        if len(tokens) == 15:
+            break
+    for t in tokens:
+        r = _probe(info, t, {'message': {'token': t, 'data': {'title': 'Prueba', 'message': 'Prueba'}}}, dry=True)
+        out['checked'] += 1
+        if r == 'ok':
+            out['valid'] += 1
+        elif r == 'dead':
+            out['dead'] += 1
+        elif len(out['errors']) < 3:
+            out['errors'].append(r)
+    if order_id:
+        order = db.get(Order, order_id)
+        mine = db.scalars(select(PushToken.token).where(PushToken.order_id == order_id)).all() if order else []
+        if not order:
+            out['test'] = {'ok': False, 'detail': f'No existe el pedido #{order_id}.'}
+        elif not mine:
+            out['test'] = {'ok': False, 'detail': f'El pedido #{order_id} no tiene ningún teléfono registrado: se hizo desde la web, o la app no tenía permiso de notificaciones.'}
+        else:
+            res = [_probe(info, t, build_payload(t, order, '🔔 Prueba de Trappi', f'Si ves esto, las notificaciones del pedido #{order.id} llegan bien.'), dry=False) for t in mine]
+            okn = res.count('ok')
+            out['test'] = {'ok': okn > 0, 'detail': f'Firebase aceptó {okn} de {len(res)} teléfonos del pedido #{order_id}. Fijate que suene en el celular.'
+                           + (f' Respuesta: {next(r for r in res if r != "ok")}' if okn < len(res) else '')}
+    if out['errors'] and not out['valid']:
+        out['detail'] = 'Firebase rechaza los envíos: ' + out['errors'][0]
+        out['hint'] = 'Revisá que la cuenta de servicio sea del mismo proyecto de Firebase que el google-services.json de la app.'
+    else:
+        out['ok'] = True
+        out['detail'] = (f'Firebase responde ({info["project_id"]}). De los últimos {out["checked"]} teléfonos, {out["valid"]} reciben bien'
+                         + (f' y {out["dead"]} ya no (desinstalaron la app o cambió el teléfono).' if out['dead'] else '.')
+                         if out['checked'] else f'Firebase responde ({info["project_id"]}). Todavía no hay teléfonos registrados en los últimos 30 días.')
+        if app_orders and with_phone < app_orders * 0.6:
+            out['hint'] = (f'Solo {with_phone} de {app_orders} pedidos de la app dejaron su teléfono: muchos clientes no dieron permiso de notificaciones '
+                           'o tienen una versión vieja de la app.')
+    return out
