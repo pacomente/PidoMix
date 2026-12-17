@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Empty } from '@/components/ui';
@@ -79,7 +80,7 @@ export default function OrderChatScreen() {
             const mine = item.sender === 'customer', sys = item.sender === 'system';
             return (
               <View style={[st.bubble, mine ? st.mine : sys ? st.sys : st.theirs]}>
-                {!!item.photo && <Image source={{ uri: API_URL + item.photo }} style={st.photo} resizeMode="cover" accessibilityLabel="Foto del repartidor" />}
+                {!!item.photo && <Image source={{ uri: API_URL + item.photo }} style={st.photo} contentFit="cover" accessibilityLabel="Foto del repartidor" />}
                 {!!item.text && <Text style={[st.text, mine && { color: '#fff' }, sys && st.sysText]}>{item.text}</Text>}
                 <Text style={[st.time, mine && { color: '#E7DDFB' }]}>{new Date(item.at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</Text>
               </View>
