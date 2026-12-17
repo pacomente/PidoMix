@@ -1,0 +1,82 @@
+{% extends 'admin/_layout.html' %}
+{% from 'admin/_commercial_macros.html' import ars %}
+{% block title %}Mapa de clientes — Trappi{% endblock %}
+{% block page_title %}Mapa de clientes{% endblock %}
+{% macro delta(c) %}{% if c is none %}<small class="muted">—</small>{% else %}<small class="{{ 'cm-up' if c >= 0 else 'cm-dn' }}">{{ '▲' if c >= 0 else '▼' }} {{ c|abs }} %</small>{% endif %}{% endmacro %}
+{% block content %}
+<style>
+.cm-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.cm-filters select{max-width:220px}
+.cm-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.cm-kpis div{background:#fff;border:1px solid var(--line,#E7E1F1);border-radius:14px;padding:12px 14px}
+.cm-kpis b{display:block;font-size:22px}.cm-kpis span{font-size:13px;color:var(--muted,#6E6785)}
+.cm-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;align-items:start}
+#cm-map{height:520px;border-radius:14px}
+.cm-legend{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--muted,#6E6785);margin-top:8px}
+.cm-legend i{width:24px;height:10px;border-radius:3px;display:inline-block}
+.cm-up{color:#0B6B45;font-weight:700}.cm-dn{color:#B42318;font-weight:700}
+.cm-bar{display:block;height:5px;border-radius:3px;background:#6C2BD9;margin-top:4px}
+.cm-opp{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.cm-opp div{border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.45}.cm-opp b{display:block;margin-bottom:2px}
+.cm-locales{background:#FFF4E5;border:1px solid #FAD7A0}.cm-cupon{background:#E3F6EC;border:1px solid #B7E4CB}.cm-cancelados{background:#FEE4E2;border:1px solid #FBC9C4}
+@media (max-width:900px){.cm-grid{grid-template-columns:minmax(0,1fr)}.cm-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}#cm-map{height:380px}}
+</style>
+<p class="muted" style="margin-top:0">{{ city.name if city else 'Todas las ciudades' }} · de dónde piden con envío. Los pedidos se agrupan en cuadraditos de unas 3 cuadras: nunca se ve una casa ni un nombre, y los cuadraditos con menos de {{ min_cell }} pedidos no se muestran.</p>
+<form class="cm-filters" method="get">
+  {% set rest = ('&rubro=' ~ rubro if rubro else '') ~ ('&comercio=' ~ comercio if comercio else '') ~ ('&horario=' ~ horario if horario else '') ~ ('&finde=1' if finde else '') %}
+  {% for k, d in [('7d', '7 días'), ('30d', '30 días'), ('90d', '90 días')] %}<a class="btn small {{ '' if periodo == k else 'secondary' }}" href="?periodo={{ k }}{{ rest }}">{{ d }}</a>{% endfor %}
+  <select name="rubro" onchange="this.form.submit()" aria-label="Rubro"><option value="">Todos los rubros</option>{% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if rubro == c.id }}>{{ c.name }}</option>{% endfor %}</select>
+  <select name="comercio" onchange="this.form.submit()" aria-label="Comercio"><option value="">Todos los comercios</option>{% for s in stores %}<option value="{{ s.id }}" {{ 'selected' if comercio == s.id }}>{{ s.name }}</option>{% endfor %}</select>
+  <select name="horario" onchange="this.form.submit()" aria-label="Horario">{% for k, label in times.items() %}<option value="{{ k }}" {{ 'selected' if horario == k }}>{{ label }}</option>{% endfor %}</select>
+  <label class="check" style="margin:0"><input type="checkbox" name="finde" value="1" {{ 'checked' if finde }} onchange="this.form.submit()"> Viernes y sábados</label>
+  <input type="hidden" name="periodo" value="{{ periodo }}">
+</form>
+<div class="cm-kpis">
+  <div><b>{{ r.orders }}</b><span>Pedidos con envío</span> {{ delta(r.change(r.orders, r.prev_orders)) }}</div>
+  <div><b>{{ r.customers }}</b><span>Clientes distintos</span> {{ delta(r.change(r.customers, r.prev_customers)) }}</div>
+  <div><b>{{ r.top_zone or '—' }}</b><span>{{ 'Zona que más pide (' ~ r.top_zone_pct ~ ' %)' if r.top_zone else 'Zona que más pide' }}</span></div>
+  <div><b>{{ (r.avg_km|string)|replace('.', ',') ~ ' km' if r.avg_km is not none else '—' }}</b><span>Distancia promedio al local</span></div>
+</div>
+<div class="cm-grid">
+  <div class="panel"><div class="panel-header"><h2>Dónde piden</h2><small class="muted">pedidos entregados · últimos {{ r.days }} días</small></div>
+    <div class="panel-body">
+      {% if r.cells %}<div id="cm-map" role="img" aria-label="Mapa de calor de los pedidos por zona"></div>
+      {% else %}<p class="muted">Todavía no hay zonas con {{ min_cell }} pedidos o más con estos filtros (solo cuentan los pedidos con envío en los que el cliente marcó su ubicación).</p>{% endif %}
+      <div class="cm-legend">Menos {% for c in ['#EDE4FF','#D9C8FB','#B794F6','#8B5CF6','#6C2BD9','#4F1AAE'] %}<i style="background:{{ c }}"></i>{% endfor %} Más
+        <span style="margin-left:12px">● Comercios</span>{% if r.hidden %}<span style="margin-left:auto">{{ r.hidden }} pedidos en zonas con menos de {{ min_cell }} no se muestran</span>{% endif %}</div>
+    </div></div>
+  <div class="panel"><div class="panel-header"><h2>Por zona de envío</h2></div>
+    <div class="table-scroll"><table class="admin-table compact">
+      <thead><tr><th>Zona</th><th class="num">Pedidos</th><th class="num">Clientes</th><th class="num">Ticket</th><th class="num">Vuelven</th><th class="num">Cambio</th></tr></thead>
+      <tbody>{% set top = (r.zones[0].orders if r.zones else 0) or 1 %}{% for z in r.zones %}
+        <tr><td>{{ z.name }}<span class="cm-bar" style="width:{{ (z.orders / top * 100)|round|int }}%"></span></td><td class="num">{{ z.orders }}</td><td class="num">{{ z.customers }}</td>
+          <td class="num">{{ ars(z.ticket) }}</td><td class="num">{{ z.repeat_pct }} %</td><td class="num">{{ delta(z.change) }}</td></tr>
+      {% else %}<tr class="empty-row"><td colspan="6">Sin pedidos con envío en este período.</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <p class="muted-small" style="padding:0 14px 12px">Las zonas son las de envío cargadas en Logística. "Vuelven": clientes que pidieron más de una vez en el período. "Cambio": pedidos contra el período anterior.</p>
+  </div>
+</div>
+<div class="panel" style="margin-top:14px"><div class="panel-header"><h2>Oportunidades</h2><small class="muted">lo que conviene hacer según el mapa</small></div>
+  <div class="panel-body">{% if r.opportunities %}<div class="cm-opp">{% for o in r.opportunities %}<div class="cm-{{ o.kind }}"><b>{{ o.title }}</b>{{ o.text }}</div>{% endfor %}</div>
+  {% else %}<p class="muted" style="margin:0">Con estos filtros no aparece nada fuera de lo normal: la demanda tiene locales cerca, los clientes vuelven y las cancelaciones están bajas.</p>{% endif %}
+  <p class="muted-small" style="margin:10px 0 0">🔒 Solo lo ve el superadmin.</p></div></div>
+{% if r.cells %}
+<link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script>
+(function(){
+  var CELLS={{ cells_json|safe }}, STORES={{ stores_json|safe }}, FAR={{ far_json|safe }};
+  var COLORS=['#EDE4FF','#D9C8FB','#B794F6','#8B5CF6','#6C2BD9','#4F1AAE'];
+  var map=L.map('cm-map',{scrollWheelZoom:false}).setView([{{ center[0] }},{{ center[1] }}],13);
+  L.tileLayer({{ tiles|tojson }},{maxZoom:18,attribution:'&copy; OpenStreetMap'}).addTo(map);
+  var layer=L.featureGroup().addTo(map);
+  CELLS.forEach(function(c){ L.rectangle([[c.lat,c.lng],[c.lat2,c.lng2]],{stroke:false,fillColor:COLORS[Math.min(5,c.level)],fillOpacity:.72})
+    .bindTooltip(c.n+' pedidos').addTo(layer); });
+  STORES.forEach(function(s){ L.circleMarker([s.lat,s.lng],{radius:6,color:'#1B1230',weight:2.5,fillColor:'#fff',fillOpacity:1}).bindTooltip(s.name).addTo(map); });
+  if(FAR){ L.rectangle([[FAR.lat,FAR.lng],[FAR.lat2,FAR.lng2]],{color:'#D4A10A',weight:3,dashArray:'7 5',fill:false})
+    .bindTooltip('Mucha demanda · local a '+String(FAR.km).replace('.',',')+' km',{permanent:true,direction:'top'}).addTo(map); }
+  map.fitBounds(layer.getBounds().pad(0.2));
+})();
+</script>
+{% endif %}
+{% endblock %}

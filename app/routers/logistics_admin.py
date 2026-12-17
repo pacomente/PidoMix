@@ -427,6 +427,29 @@ def finance_fixed_cost(request: Request, costo: str = Form(''), periodo: str = F
     return RedirectResponse(f'/admin/finanzas/tablero?periodo={periodo if periodo in profit.PERIODS else "30d"}&ok=1', 303)
 
 
+@router.get('/mapa-clientes', response_class=HTMLResponse)
+def customer_map_page(request: Request, periodo: str = '30d', rubro: str = '', comercio: str = '', horario: str = '', finde: str = '',
+                      db: Session = Depends(get_db)):
+    """Mapa de clientes (solo superadmin): de qué parte de la ciudad piden, agrupado en cuadraditos (nunca una casa ni un nombre)."""
+    u = superadmin(request, db)
+    if isinstance(u, RedirectResponse): return u
+    from ..models import StoreCategory
+    from ..services import customer_map
+    cid = _cid(u)
+    here = cities.get(db, cid) or cities.default(db)
+    cat, store = form_int(rubro), form_int(comercio)
+    r = customer_map.build(db, periodo if periodo in customer_map.PERIODS else '30d', cid, cat, store,
+                           horario if horario in customer_map.TIMES else '', finde == '1')
+    center = [here.center_lat, here.center_lng] if here else [float(x) for x in settings.map_default_center.split(',')]
+    cats = db.scalars(select(StoreCategory).where(StoreCategory.active.is_(True)).order_by(StoreCategory.name)).all()
+    stores = db.scalars(select(Store).where(*_stores_of(u)).order_by(Store.name)).all()
+    return templates.TemplateResponse(request, 'admin/customer_map.html', {
+        'user': u, 'r': r, 'city': here, 'center': center, 'tiles': platform_settings.get_all(db)['web_tiles_url'],
+        'periodo': periodo if periodo in customer_map.PERIODS else '30d', 'rubro': cat, 'comercio': store, 'horario': horario, 'finde': finde == '1',
+        'cats': cats, 'stores': stores, 'times': customer_map.TIMES, 'min_cell': customer_map.MIN_CELL,
+        'cells_json': json.dumps(r.cells), 'stores_json': json.dumps(r.stores), 'far_json': json.dumps(r.far)})
+
+
 @router.get('/analitica', response_class=HTMLResponse)
 def analytics_page(request: Request, periodo: str = '30d', db: Session = Depends(get_db)):
     """Analitica de clientes y comercios: nuevos y recurrentes, en riesgo, quien crece y quien cae, horas pico y busquedas."""
